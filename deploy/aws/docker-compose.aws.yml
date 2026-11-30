@@ -1,0 +1,46 @@
+# Kixora on a single EC2 instance behind CloudFront.
+# Env files are written by deploy/aws/deploy.sh from SSM Parameter Store (/kixora/*); they never live in git.
+# Only the storefront (port 80) is published; CloudFront is the only allowed client (security group).
+name: kixora
+
+services:
+  kixora-ai-agent:
+    build:
+      context: ../../ai-agent
+    restart: unless-stopped
+    env_file: ./.env.agent
+    volumes:
+      - kixora_ai_data:/app/data
+    networks: [kixora]
+
+  kixora-backend:
+    build:
+      context: ../..
+    restart: unless-stopped
+    env_file: ./.env.backend
+    volumes:
+      - kixora_uploads_tmp:/app/uploads # temporary only: images are pushed to S3
+    depends_on:
+      - kixora-ai-agent
+    networks: [kixora]
+
+  kixora-client:
+    build:
+      context: ../../kixora-client
+      args:
+        - VITE_API_URL=/api
+        - VITE_MEDIA_URL=${MEDIA_BASE_URL}
+    restart: unless-stopped
+    env_file: ./.env.client
+    ports:
+      - "80:8080"
+    depends_on:
+      - kixora-backend
+    networks: [kixora]
+
+volumes:
+  kixora_ai_data:
+  kixora_uploads_tmp:
+
+networks:
+  kixora:

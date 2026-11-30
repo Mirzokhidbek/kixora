@@ -1,11 +1,19 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import type { Request } from "express";
+import type { NextFunction, Request, Response } from "express";
 import multer from "multer";
 import Errors, { HTTPCode, Message } from "./Errors";
 import { UPLOAD_MAX_BYTES, env } from "./config";
 import { imageVariantFiles, optimizeUploadedImages, type UploadFolder } from "./imageOptimizer";
+import { deleteKeys, isS3Enabled, putLocalFiles, s3KeyForLocalPath } from "./mediaStorage";
+import { logger } from "./logger";
+
+/** S3 keys of every size variant of one local upload path */
+const variantKeys = (absPath: string): string[] =>
+  imageVariantFiles(absPath)
+    .map((p) => s3KeyForLocalPath(p))
+    .filter((key): key is string => Boolean(key));
 
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp|gif);base64,/i;
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
@@ -78,13 +86,14 @@ export const normalizeMemberImagePath = (rawPath?: string | null): string => {
   return raw.startsWith("/") ? `/${slashClean}` : slashClean;
 };
 
-/** Best-effort removal of a superseded uploaded file inside env.uploadDir */
+/** Best-effort removal of a superseded uploaded file (local disk and, when enabled, S3) */
 export const deleteStoredFile = async (stored?: string | null): Promise<void> => {
   if (!stored) return;
   const absPath = resolveStoredPath(stored);
   if (!absPath) return;
   // Optimized uploads have size siblings (_w480/_w960/...): remove them all
   await Promise.all(imageVariantFiles(absPath).map((p) => fs.promises.unlink(p).catch(() => undefined)));
+  if (isS3Enabled()) await deleteKeys(variantKeys(absPath));
 };
 
 /** Best-effort cleanup of files uploaded during a request that later failed validation or DB save */
@@ -98,6 +107,28 @@ export const cleanupRequestUploads = async (req: Request): Promise<void> => {
   if (!files.length) return;
   const paths = files.flatMap((f) => (f?.path ? imageVariantFiles(f.path) : []));
   await Promise.all(paths.map((p) => fs.promises.unlink(p).catch(() => undefined)));
+  if (isS3Enabled()) await deleteKeys(files.flatMap((f) => (f?.path ? variantKeys(f.path) : [])));
+};
+
+/**
+ * Runs after the optimizer: when S3 is enabled, copies every generated size variant to S3
+ * and deletes the local copies. `file.path` keeps its local value so `storedPath()` still
+ * produces the same "/uploads/<folder>/<file>" path for the DB.
+ */
+const pushUploadsToS3 = async (req: Request, _res: Response, next: NextFunction) => {
+  if (!isS3Enabled()) return next();
+  const files = req.file ? [req.file] : Array.isArray(req.files) ? req.files : [];
+  if (!files.length) return next();
+  const local = files.flatMap((f) => imageVariantFiles(f.path)).filter((p) => fs.existsSync(p));
+  try {
+    await putLocalFiles(local);
+    next();
+  } catch (err) {
+    logger.error("S3 upload failed", { count: local.length, err });
+    next(new Errors(HTTPCode.SERVICE_UNAVAILABLE, Message.SOMETHING_WENT_WRONG));
+  } finally {
+    await Promise.all(local.map((p) => fs.promises.unlink(p).catch(() => undefined)));
+  }
 };
 
 /** MULTER UPLOADER CONFIGURATION **/
@@ -128,8 +159,8 @@ const makeUploader = (folder: UploadFolder) => {
   });
   const optimize = optimizeUploadedImages(folder);
   return {
-    single: (field: string) => [upload.single(field), optimize],
-    array: (field: string, maxCount?: number) => [upload.array(field, maxCount), optimize],
+    single: (field: string) => [upload.single(field), optimize, pushUploadsToS3],
+    array: (field: string, maxCount?: number) => [upload.array(field, maxCount), optimize, pushUploadsToS3],
   };
 };
 
