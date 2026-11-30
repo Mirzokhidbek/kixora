@@ -43,13 +43,13 @@ $(document).ready(function () {
     const memberImage = $("#memberImageInput").get(0).files[0];
 
     if (memberNick === "") {
-      alert("Please enter the restaurant nickname!");
+      alert("Please enter the store admin nickname!");
       $("input[name=memberNick]").focus();
       return false;
     }
 
     if (memberNick.length < 3) {
-      alert("Restaurant nickname must be at least 3 characters long!");
+      alert("Store admin nickname must be at least 3 characters long!");
       $("input[name=memberNick]").focus();
       return false;
     }

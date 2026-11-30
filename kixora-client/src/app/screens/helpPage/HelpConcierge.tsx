@@ -10,13 +10,13 @@ export function HelpConcierge() {
       {/* Concierge Banner */}
       <Box
         sx={{
-          bgcolor: "#000000",
-          color: "#ffffff",
+          bgcolor: "#141413",
+          color: "#FFFFFF",
           p: { xs: 4, md: 6 },
-          borderRadius: 4,
+          borderRadius: "24px",
           mb: 5,
           textAlign: "center",
-          border: "1px solid #1f2937",
+          border: "1px solid rgba(255,255,255,0.08)",
         }}
       >
         <Typography variant="overline" sx={{ color: "#9ca3af", fontWeight: 800, letterSpacing: 2 }}>

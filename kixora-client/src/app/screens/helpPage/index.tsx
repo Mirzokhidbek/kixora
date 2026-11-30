@@ -5,7 +5,7 @@ import { HelpContact } from "./HelpContact";
 
 export function HelpPage() {
   return (
-    <Box sx={{ py: 6, minHeight: "85vh" }}>
+    <Box sx={{ py: 6, minHeight: "85vh", bgcolor: "#F3F2EE" }}>
       <Container maxWidth="lg">
         {/* 1. Support Hero & Quick Contact Channels */}
         <HelpConcierge />

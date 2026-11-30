@@ -1,4 +1,5 @@
 import MemberModel from "../models/Member.model";
+import memberRepository from "../repositories/Member.repository";
 import { Member, GoogleAuthInput, AuthPayload } from "../libs/types/member";
 import Errors, { HTTPCode, Message } from "../libs/Errors";
 import { MemberStatus, MemberType } from "../libs/enums/member.enum";
@@ -6,11 +7,15 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { escapeRegex, shapeIntoMongooseObjectId } from "../libs/config";
 import { cache } from "../libs/cache";
+import { BCRYPT_ROUNDS, isDuplicateKeyError } from "../libs/mongo";
+import { deleteStoredFile, normalizeMemberImagePath } from "../libs/uploader";
+import { memberStatusKey } from "../middlewares/auth";
 import { z } from "zod";
 import {
   adminLoginSchema,
   adminSignupSchema,
   adminUserUpdateSchema,
+  changePasswordSchema,
   loginSchema,
   memberUpdateSchema,
   signupSchema,
@@ -18,21 +23,43 @@ import {
 
 type SignupInput = z.infer<typeof signupSchema>;
 type LoginInput = z.infer<typeof loginSchema>;
+type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 type MemberUpdate = z.infer<typeof memberUpdateSchema> & { memberImage?: string };
 type AdminSignupInput = z.infer<typeof adminSignupSchema> & { memberImage?: string };
 type AdminLoginInput = z.infer<typeof adminLoginSchema>;
 type AdminUserUpdate = z.infer<typeof adminUserUpdateSchema>;
 
-const BCRYPT_ROUNDS = 10;
-
-/** Removes the password hash from any member object before it leaves the service */
-function stripPassword<T extends { memberPassword?: string }>(member: T): T {
-  const { memberPassword: _omit, ...rest } = member;
-  return rest as T;
+function resolveHasPassword(member: {
+  hasPassword?: boolean;
+  googleId?: string;
+  memberPassword?: string;
+}): boolean {
+  if (typeof member.hasPassword === "boolean") return member.hasPassword;
+  return !member.googleId && Boolean(member.memberPassword);
 }
 
-function isDuplicateKeyError(err: unknown): err is { code: number; keyPattern?: Record<string, number> } {
-  return typeof err === "object" && err !== null && (err as { code?: number }).code === 11000;
+/**
+ * Strips sensitive secret fields, computes normalized `hasPassword`, and cleans avatar paths
+ * before any member document leaves the service layer.
+ */
+function stripPassword<
+  T extends {
+    memberPassword?: string;
+    adminTotpSecret?: string;
+    memberImage?: string;
+    hasPassword?: boolean;
+    googleId?: string;
+  }
+>(member: T): T {
+  const resolvedHasPassword = resolveHasPassword(member);
+  const { memberPassword: _omitPwd, adminTotpSecret: _omitTotp, ...rest } = member;
+  return {
+    ...rest,
+    hasPassword: resolvedHasPassword,
+    ...(rest.memberImage !== undefined
+      ? { memberImage: normalizeMemberImagePath(rest.memberImage) }
+      : {}),
+  } as T;
 }
 
 class MemberService {
@@ -59,6 +86,7 @@ class MemberService {
         memberEmail: input.memberEmail,
         memberPhone: input.memberPhone || undefined,
         memberPassword,
+        hasPassword: true,
         memberType: MemberType.USER,
         memberStatus: MemberStatus.ACTIVE,
       });
@@ -112,6 +140,7 @@ class MemberService {
         $or: [{ googleId: googleData.googleId }, { memberEmail: googleData.email }],
         memberStatus: { $ne: MemberStatus.DELETE },
       })
+      .select("+memberPassword")
       .exec();
 
     if (member) {
@@ -123,6 +152,10 @@ class MemberService {
       }
       let changed = false;
       if (!member.googleId) {
+        // Legacy accounts created before `hasPassword` existed keep their local password requirement
+        if (member.hasPassword === undefined) {
+          member.hasPassword = Boolean(member.memberPassword);
+        }
         member.googleId = googleData.googleId; // link verified Google identity
         changed = true;
       }
@@ -146,7 +179,7 @@ class MemberService {
     let uniqueNick = baseNick;
     for (let i = 1; takenSet.has(uniqueNick); i++) uniqueNick = `${baseNick}_${i}`;
 
-    // Google accounts sign in via Google only; the password is random and never revealed
+    // Google accounts sign in via Google only unless they later set a local password
     const memberPassword = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), BCRYPT_ROUNDS);
     const create = (memberNick: string) => this.memberModel.create({
       memberType: MemberType.USER,
@@ -154,6 +187,7 @@ class MemberService {
       memberNick,
       memberEmail: googleData.email,
       memberPassword,
+      hasPassword: false,
       memberImage: googleData.picture || "",
       googleId: googleData.googleId,
     });
@@ -168,31 +202,97 @@ class MemberService {
 
   /** SPA: Get Authenticated User Details **/
   public async getMemberDetail(member: AuthPayload): Promise<Member> {
-    const result = await this.memberModel
-      .findOne({ _id: shapeIntoMongooseObjectId(member._id), memberStatus: MemberStatus.ACTIVE })
-      .lean<Member>()
-      .exec();
+    const result = await memberRepository.findActiveWithPasswordById(member._id);
     if (!result) throw new Errors(HTTPCode.NOT_FOUND, Message.NO_DATA_FOUND);
-    return result;
+    return stripPassword(result);
   }
 
-  /** SPA: Update Member Profile (whitelisted fields only) **/
+  /** SPA: Update Member Profile & Fit Preferences (whitelisted fields only) **/
   public async updateMember(member: AuthPayload, input: MemberUpdate): Promise<Member> {
     try {
+      const previous = input.memberImage
+        ? await this.memberModel
+            .findOne({ _id: shapeIntoMongooseObjectId(member._id), memberStatus: MemberStatus.ACTIVE })
+            .select("memberImage")
+            .lean<{ memberImage?: string }>()
+            .exec()
+        : null;
+
+      const setFields: Record<string, unknown> = {};
+      const unsetFields: Record<string, 1> = {};
+
+      for (const [key, value] of Object.entries(input)) {
+        if (value === undefined) continue;
+        if (key === "memberPreferredSize" && value === null) {
+          unsetFields.memberPreferredSize = 1;
+        } else if (key === "memberPhone" && value === "") {
+          unsetFields.memberPhone = 1;
+        } else {
+          setFields[key] = value;
+        }
+      }
+
+      const updateOps: Record<string, unknown> = {};
+      if (Object.keys(setFields).length > 0) updateOps.$set = setFields;
+      if (Object.keys(unsetFields).length > 0) updateOps.$unset = unsetFields;
+
+      if (Object.keys(updateOps).length === 0) {
+        return this.getMemberDetail(member);
+      }
+
       const result = await this.memberModel
         .findOneAndUpdate(
           { _id: shapeIntoMongooseObjectId(member._id), memberStatus: MemberStatus.ACTIVE },
-          { $set: input },
+          updateOps,
           { new: true, runValidators: true }
         )
+        .select("+memberPassword")
         .lean<Member>()
         .exec();
       if (!result) throw new Errors(HTTPCode.NOT_FOUND, Message.UPDATE_FAILED);
-      return result;
+
+      if (
+        previous?.memberImage &&
+        input.memberImage &&
+        normalizeMemberImagePath(previous.memberImage) !== normalizeMemberImagePath(input.memberImage)
+      ) {
+        await deleteStoredFile(previous.memberImage);
+      }
+
+      return stripPassword(result);
     } catch (err) {
       if (isDuplicateKeyError(err)) throw new Errors(HTTPCode.CONFLICT, Message.USED_NICK_PHONE);
       throw err;
     }
+  }
+
+  /** SPA: Authenticated Password Change (supports setting initial password on Google-only accounts) **/
+  public async changePassword(member: AuthPayload, input: ChangePasswordInput): Promise<Member> {
+    const existing = await memberRepository.findActiveWithPasswordById(member._id);
+    if (!existing) throw new Errors(HTTPCode.NOT_FOUND, Message.NO_DATA_FOUND);
+
+    const memberHasPassword = resolveHasPassword(existing);
+
+    if (memberHasPassword) {
+      if (!input.currentPassword) {
+        throw new Errors(HTTPCode.BAD_REQUEST, "Current password is required.");
+      }
+      const matches = await bcrypt.compare(input.currentPassword, existing.memberPassword || "");
+      if (!matches) {
+        throw new Errors(HTTPCode.UNAUTHORIZED, Message.WRONG_PASSWORD);
+      }
+      if (input.currentPassword === input.newPassword) {
+        throw new Errors(HTTPCode.BAD_REQUEST, "New password must differ from current password.");
+      }
+    }
+
+    const hashed = await bcrypt.hash(input.newPassword, BCRYPT_ROUNDS);
+    const pwdChangedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const updated = await memberRepository.updatePasswordById(member._id, hashed, pwdChangedAt);
+    if (!updated) throw new Errors(HTTPCode.NOT_FOUND, Message.UPDATE_FAILED);
+
+    await cache.del(memberStatusKey(String(updated._id)));
+    return stripPassword({ ...updated, hasPassword: true });
   }
 
   /** SPA: Get Top Users by Loyalty Points (public fields only) **/
@@ -217,9 +317,24 @@ class MemberService {
         memberPhone: input.memberPhone,
         memberImage: input.memberImage,
         memberPassword: await bcrypt.hash(input.memberPassword, BCRYPT_ROUNDS),
+        hasPassword: true,
         memberType: MemberType.RESTAURANT,
         memberStatus: MemberStatus.ACTIVE,
       });
+      // Guard against concurrent initial-admin signup race
+      const totalAdmins = await this.memberModel.countDocuments({ memberType: MemberType.RESTAURANT }).exec();
+      if (totalAdmins > 1) {
+        const earliest = await this.memberModel
+          .findOne({ memberType: MemberType.RESTAURANT })
+          .sort({ createdAt: 1, _id: 1 })
+          .select("_id")
+          .lean<{ _id: unknown }>()
+          .exec();
+        if (earliest && String(earliest._id) !== String(result._id)) {
+          await this.memberModel.deleteOne({ _id: result._id }).exec();
+          throw new Errors(HTTPCode.FORBIDDEN, Message.ADMIN_EXISTS);
+        }
+      }
       return stripPassword(result.toObject() as Member);
     } catch (err) {
       if (isDuplicateKeyError(err)) throw new Errors(HTTPCode.CONFLICT, Message.USED_NICK_PHONE);
@@ -288,7 +403,7 @@ class MemberService {
       .exec();
     if (!result) throw new Errors(HTTPCode.NOT_FOUND, Message.UPDATE_FAILED);
     // takes effect on the member's very next request (see middlewares/auth.ts)
-    await cache.del(`member:status:${String(result._id)}`);
+    await cache.del(memberStatusKey(String(result._id)));
     return result;
   }
 

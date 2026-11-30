@@ -15,27 +15,36 @@
       </p>
     </div>
 
-    <!-- Quick Status Counters -->
+    <!-- Quick Status Counters (orders on this page) -->
+    <%
+      const STATUS_META = {
+        PENDING_PAYMENT: { label: 'Awaiting payment', cls: 'pending_payment', dot: '#f59e0b' },
+        PAID: { label: 'Paid', cls: 'paid', dot: '#0ea5e9' },
+        PROCESSING: { label: 'Processing', cls: 'processing', dot: '#8b5cf6' },
+        SHIPPED: { label: 'Shipped', cls: 'shipped', dot: '#6366f1' },
+        DELIVERED: { label: 'Delivered', cls: 'delivered', dot: '#10b981' },
+        CANCELLED: { label: 'Cancelled', cls: 'cancelled', dot: '#ef4444' },
+        RETURNED: { label: 'Returned', cls: 'returned', dot: '#64748b' },
+      };
+      const countBy = (st) => orders ? orders.filter(o => o.orderStatus === st).length : 0;
+      const metaOf = (st) => STATUS_META[st] || { label: st, cls: 'unknown', dot: '#a1a1aa' };
+      const toShip = countBy('PAID') + countBy('PROCESSING');
+    %>
     <div class="d-flex gap-2 flex-wrap">
-      <% 
-        const pauseCount = orders ? orders.filter(o => o.orderStatus === 'PAUSE').length : 0;
-        const processCount = orders ? orders.filter(o => o.orderStatus === 'PROCESS').length : 0;
-        const finishCount = orders ? orders.filter(o => o.orderStatus === 'FINISH').length : 0;
-      %>
       <div class="d-flex align-items-center gap-1.5 px-3 py-1.5 bg-white rounded-pill border" style="font-size: 0.8rem; font-weight: 600;">
         <span class="rounded-circle" style="width: 8px; height: 8px; background: #f59e0b;"></span>
-        <span class="text-secondary">Pending:</span>
-        <span class="text-dark fw-bold"><%= pauseCount %></span>
+        <span class="text-secondary">Awaiting payment:</span>
+        <span class="text-dark fw-bold"><%= countBy('PENDING_PAYMENT') %></span>
+      </div>
+      <div class="d-flex align-items-center gap-1.5 px-3 py-1.5 bg-white rounded-pill border" style="font-size: 0.8rem; font-weight: 600;">
+        <span class="rounded-circle" style="width: 8px; height: 8px; background: #8b5cf6;"></span>
+        <span class="text-secondary">To ship:</span>
+        <span class="text-dark fw-bold"><%= toShip %></span>
       </div>
       <div class="d-flex align-items-center gap-1.5 px-3 py-1.5 bg-white rounded-pill border" style="font-size: 0.8rem; font-weight: 600;">
         <span class="rounded-circle" style="width: 8px; height: 8px; background: #6366f1;"></span>
-        <span class="text-secondary">In Transit:</span>
-        <span class="text-dark fw-bold"><%= processCount %></span>
-      </div>
-      <div class="d-flex align-items-center gap-1.5 px-3 py-1.5 bg-white rounded-pill border" style="font-size: 0.8rem; font-weight: 600;">
-        <span class="rounded-circle" style="width: 8px; height: 8px; background: #10b981;"></span>
-        <span class="text-secondary">Delivered:</span>
-        <span class="text-dark fw-bold"><%= finishCount %></span>
+        <span class="text-secondary">On the way:</span>
+        <span class="text-dark fw-bold"><%= countBy('SHIPPED') %></span>
       </div>
     </div>
   </div>
@@ -59,15 +68,11 @@
           <button type="button" class="filter-pill-btn order-status-filter-btn active" data-status="ALL">
             All (<%= typeof pagination !== 'undefined' ? pagination.total : (orders ? orders.length : 0) %>)
           </button>
-          <button type="button" class="filter-pill-btn order-status-filter-btn" data-status="PAUSE">
-            <span class="rounded-circle d-inline-block me-1" style="width: 7px; height: 7px; background: #f59e0b;"></span> Pending (<%= pauseCount %>)
-          </button>
-          <button type="button" class="filter-pill-btn order-status-filter-btn" data-status="PROCESS">
-            <span class="rounded-circle d-inline-block me-1" style="width: 7px; height: 7px; background: #6366f1;"></span> In Transit (<%= processCount %>)
-          </button>
-          <button type="button" class="filter-pill-btn order-status-filter-btn" data-status="FINISH">
-            <span class="rounded-circle d-inline-block me-1" style="width: 7px; height: 7px; background: #10b981;"></span> Delivered (<%= finishCount %>)
-          </button>
+          <% Object.keys(STATUS_META).forEach((st) => { %>
+            <button type="button" class="filter-pill-btn order-status-filter-btn" data-status="<%= st %>">
+              <span class="rounded-circle d-inline-block me-1" style="width: 7px; height: 7px; background: <%= STATUS_META[st].dot %>;"></span> <%= STATUS_META[st].label %> (<%= countBy(st) %>)
+            </button>
+          <% }) %>
         </div>
       </div>
     </div>
@@ -164,6 +169,8 @@
                             </div>
                             <div class="text-muted d-flex align-items-center gap-2" style="font-size: 0.74rem;">
                               <span class="badge bg-white text-dark border px-1.5 py-0.5" style="font-size: 0.68rem; font-weight: 600;"><%= shoeSize ? 'EU ' + shoeSize : 'Size n/a' %></span>
+                              <% if (item.itemColor) { %><span class="badge bg-white text-dark border px-1.5 py-0.5" style="font-size: 0.68rem; font-weight: 600;"><%= item.itemColor %></span><% } %>
+                              <% if (item.itemSku) { %><span class="font-monospace text-secondary" style="font-size: 0.66rem;"><%= item.itemSku %></span><% } %>
                               <span>x<%= item.itemQuantity %></span>
                               <span class="text-dark fw-semibold">$<%= Number(item.itemPrice || (order.orderTotal / (order.orderItems.length || 1))).toFixed(2) %></span>
                             </div>
@@ -181,6 +188,11 @@
                   <div class="fw-bold text-dark mb-0 font-monospace" style="font-size: 0.95rem;">
                     $<%= Number(order.orderTotal || 0).toFixed(2) %>
                   </div>
+                  <% if (order.couponCode) { %>
+                    <div class="text-success" style="font-size: 0.72rem;">
+                      <i class="fa-solid fa-ticket me-1"></i><span class="font-monospace"><%= order.couponCode %></span><% if (order.orderDiscount) { %> −$<%= Number(order.orderDiscount).toFixed(2) %><% } %>
+                    </div>
+                  <% } %>
                   <%# Real payment state from the Payment ledger (replaces a hardcoded card label) %>
                   <div class="d-flex align-items-center gap-1" style="font-size: 0.74rem;">
                     <% if (order.paymentData && order.paymentData.paymentStatus === 'PAID') { %>
@@ -189,7 +201,7 @@
                     <% } else if (order.paymentData && order.paymentData.paymentStatus === 'REFUNDED') { %>
                       <i class="fa-solid fa-rotate-left text-secondary"></i>
                       <span class="text-secondary fw-semibold">Refunded · <%= order.paymentData.paymentMethod %></span>
-                    <% } else if (order.orderStatus === 'PAUSE') { %>
+                    <% } else if (order.orderStatus === 'PENDING_PAYMENT') { %>
                       <i class="fa-regular fa-clock text-warning"></i>
                       <span class="text-warning fw-semibold">Awaiting payment</span>
                     <% } else { %>
@@ -201,9 +213,28 @@
 
                 <!-- Status Badge -->
                 <td>
-                  <span id="order-status-badge-<%= order._id %>" class="badge-status <%= order.orderStatus.toLowerCase() %>">
-                    <%= order.orderStatus %>
+                  <span id="order-status-badge-<%= order._id %>" class="badge-status <%= metaOf(order.orderStatus).cls %>">
+                    <%= metaOf(order.orderStatus).label %>
                   </span>
+                  <% if (order.shipment && order.shipment.trackingNumber) { %>
+                    <div class="text-muted mt-1" style="font-size: 0.72rem;">
+                      <i class="fa-solid fa-truck-fast me-1"></i><%= order.shipment.carrier %> ·
+                      <% if (order.shipment.trackingUrl) { %>
+                        <a href="<%= order.shipment.trackingUrl %>" target="_blank" rel="noopener noreferrer" class="font-monospace text-dark"><%= order.shipment.trackingNumber %></a>
+                      <% } else { %>
+                        <span class="font-monospace text-dark"><%= order.shipment.trackingNumber %></span>
+                      <% } %>
+                    </div>
+                  <% } %>
+                  <% if (order.returnRequest) { %>
+                    <a href="/admin/return/all?status=<%= order.returnRequest.status %>" class="d-block text-decoration-none" style="font-size: 0.72rem;">
+                      <i class="fa-solid fa-rotate-left me-1"></i>Return: <%= { REQUESTED: 'waiting', APPROVED: 'approved', REJECTED: 'rejected', COMPLETED: 'done' }[order.returnRequest.status] || order.returnRequest.status %>
+                    </a>
+                  <% } %>
+                  <% const lastEvent = (order.statusHistory || [])[(order.statusHistory || []).length - 1]; %>
+                  <% if (lastEvent && lastEvent.at) { %>
+                    <div class="text-muted" style="font-size: 0.68rem;">since <%= new Date(lastEvent.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) %></div>
+                  <% } %>
                 </td>
 
                 <!-- Printable Courier Slip -->
@@ -213,7 +244,7 @@
                           style="font-size: 0.78rem;"
                           data-order-id="<%= String(order._id) %>"
                           data-display-id="#KX-<%= String(order._id).slice(-6).toUpperCase() %>"
-                          data-status="<%= order.orderStatus %>"
+                          data-status="<%= metaOf(order.orderStatus).label %>"
                           data-customer="<%= (order.memberData && order.memberData.memberNick) ? order.memberData.memberNick : 'Customer' %>"
                           data-phone="<%= order.orderPhone || ((order.memberData && order.memberData.memberPhone) ? order.memberData.memberPhone : 'N/A') %>"
                           data-email="<%= (order.memberData && order.memberData.memberEmail) ? order.memberData.memberEmail : 'N/A' %>"
@@ -227,47 +258,49 @@
                 <!-- 1-Click Status Transitions -->
                 <td class="text-center pe-4">
                   <div class="btn-group" role="group" id="action-group-<%= order._id %>">
-                    <% if (order.orderStatus === 'PAUSE') { %>
-                      <button type="button" 
-                              class="btn-brand-dark rounded-2 px-3 py-1 fw-semibold status-step-btn"
-                              style="font-size: 0.8rem;"
-                              data-id="<%= order._id %>" 
-                              data-next="PROCESS"
+                    <% const st = order.orderStatus; %>
+                    <% if (st === 'PENDING_PAYMENT') { %>
+                      <button type="button" class="btn-brand-dark rounded-2 px-3 py-1 fw-semibold status-step-btn" style="font-size: 0.8rem;"
+                              data-id="<%= order._id %>" data-next="PAID"
                               data-confirm="Confirm that payment for this order was received?">
                         <i class="fa-solid fa-money-check-dollar me-1"></i> Confirm Payment
                       </button>
-                      <button type="button"
-                              class="btn btn-sm btn-outline-danger rounded-2 px-2 py-1 status-step-btn ms-1"
-                              style="font-size: 0.78rem;"
-                              data-id="<%= order._id %>"
-                              data-next="DELETE"
-                              data-confirm="Cancel this order? Reserved stock will be returned.">
-                        Cancel
+                    <% } else if (st === 'PAID') { %>
+                      <button type="button" class="btn-brand-dark rounded-2 px-3 py-1 fw-semibold status-step-btn" style="font-size: 0.8rem;"
+                              data-id="<%= order._id %>" data-next="PROCESSING">
+                        <i class="fa-solid fa-box-open me-1"></i> Start Packing
                       </button>
-                    <% } else if (order.orderStatus === 'PROCESS') { %>
-                      <button type="button" 
-                              class="btn btn-sm btn-dark rounded-2 px-3 py-1 fw-semibold status-step-btn"
-                              style="font-size: 0.8rem; background: #059669; border-color: #059669;"
-                              data-id="<%= order._id %>" 
-                              data-next="FINISH">
+                    <% } else if (st === 'PROCESSING') { %>
+                      <button type="button" class="btn-brand-dark rounded-2 px-3 py-1 fw-semibold ship-order-btn" style="font-size: 0.8rem;"
+                              data-id="<%= order._id %>" data-display-id="#KX-<%= String(order._id).slice(-6).toUpperCase() %>">
+                        <i class="fa-solid fa-truck-fast me-1"></i> Mark Shipped
+                      </button>
+                    <% } else if (st === 'SHIPPED') { %>
+                      <button type="button" class="btn btn-sm btn-dark rounded-2 px-3 py-1 fw-semibold status-step-btn" style="font-size: 0.8rem; background: #059669; border-color: #059669;"
+                              data-id="<%= order._id %>" data-next="DELIVERED">
                         <i class="fa-solid fa-circle-check me-1"></i> Mark Delivered
                       </button>
-                      <button type="button"
-                              class="btn btn-sm btn-outline-danger rounded-2 px-2 py-1 status-step-btn ms-1"
-                              style="font-size: 0.78rem;"
-                              data-id="<%= order._id %>"
-                              data-next="DELETE"
-                              data-confirm="Cancel this paid order? Stock is returned and the payment is marked as refunded — refund the customer yourself.">
-                        Cancel
+                    <% } else if (st === 'DELIVERED') { %>
+                      <button type="button" class="btn btn-sm btn-outline-secondary rounded-2 px-2.5 py-1 status-step-btn" style="font-size: 0.78rem;"
+                              data-id="<%= order._id %>" data-next="RETURNED"
+                              data-confirm="Mark this order as returned? Stock is returned, the payment is marked as refunded (refund the customer yourself) and earned loyalty points are taken back.">
+                        <i class="fa-solid fa-rotate-left me-1"></i> Mark Returned
                       </button>
-                    <% } else if (order.orderStatus === 'DELETE') { %>
+                    <% } else if (st === 'CANCELLED') { %>
                       <span class="badge bg-light text-danger border px-2.5 py-1.5 rounded-2 fw-semibold" style="font-size: 0.75rem;">
                         <i class="fa-solid fa-ban me-1"></i> Cancelled
                       </span>
-                    <% } else { %>
+                    <% } else if (st === 'RETURNED') { %>
                       <span class="badge bg-light text-secondary border px-2.5 py-1.5 rounded-2 fw-semibold" style="font-size: 0.75rem;">
-                        <i class="fa-solid fa-check-double me-1 text-success"></i> Completed
+                        <i class="fa-solid fa-rotate-left me-1"></i> Returned
                       </span>
+                    <% } %>
+                    <% if (['PENDING_PAYMENT', 'PAID', 'PROCESSING', 'SHIPPED'].includes(st)) { %>
+                      <button type="button" class="btn btn-sm btn-outline-danger rounded-2 px-2 py-1 status-step-btn ms-1" style="font-size: 0.78rem;"
+                              data-id="<%= order._id %>" data-next="CANCELLED"
+                              data-confirm="<%= st === 'PENDING_PAYMENT' ? 'Cancel this order? Reserved stock will be returned.' : 'Cancel this paid order? Stock is returned and the payment is marked as refunded — refund the customer yourself.' %>">
+                        Cancel
+                      </button>
                     <% } %>
                   </div>
                 </td>
@@ -289,6 +322,53 @@
     </div>
   </div>
   <%- include('includes/pagination') %>
+
+  <!-- Mark Shipped: courier + tracking number -->
+  <div class="modal fade" id="shipOrderModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content overflow-hidden">
+        <form id="shipOrderForm">
+          <div class="modal-header bg-dark text-white border-0 py-3 px-4">
+            <div class="d-flex align-items-center gap-2">
+              <i class="fa-solid fa-truck-fast"></i>
+              <h6 class="modal-title fw-bold mb-0">Ship order <span id="shipOrderNumber"></span></h6>
+            </div>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body p-4">
+            <input type="hidden" id="shipOrderId">
+            <div class="mb-3">
+              <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="shipCarrier">COURIER</label>
+              <input type="text" class="form-control-modern w-100" id="shipCarrier" list="carrierOptions" maxlength="60" required placeholder="e.g. BTS Express">
+              <datalist id="carrierOptions">
+                <option value="BTS Express"></option>
+                <option value="Fargo"></option>
+                <option value="Yandex Delivery"></option>
+                <option value="UzPost (EMS)"></option>
+                <option value="KIXORA Courier"></option>
+              </datalist>
+            </div>
+            <div class="mb-3">
+              <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="shipTrackingNumber">TRACKING NUMBER</label>
+              <input type="text" class="form-control-modern w-100 font-monospace" id="shipTrackingNumber" maxlength="80" required>
+            </div>
+            <div class="mb-1">
+              <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="shipTrackingUrl">TRACKING LINK (OPTIONAL)</label>
+              <input type="url" class="form-control-modern w-100" id="shipTrackingUrl" maxlength="300" placeholder="https://">
+            </div>
+            <div class="form-text" style="font-size: 0.72rem;">The customer gets an email with these details.</div>
+            <div class="text-danger small mt-2 d-none" id="shipOrderError"></div>
+          </div>
+          <div class="modal-footer bg-light border-0 py-2.5 px-4">
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-2 px-3" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn-brand-dark rounded-2 px-3 py-1.5" id="shipOrderSubmit">
+              <i class="fa-solid fa-truck-fast me-1"></i> Mark Shipped
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
 
   <!-- Printable Invoice / Courier Slip Modal -->
   <div class="modal fade" id="invoiceModal" tabindex="-1" aria-hidden="true">

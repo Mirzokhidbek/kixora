@@ -13,10 +13,37 @@ const orderSchema = new Schema(
       required: true,
     },
 
+    /** Items before the promo discount, the discount and the code used (orderTotal is what is paid) */
+    orderSubtotal: { type: Number },
+    orderDiscount: { type: Number, default: 0 },
+    couponCode: { type: String, default: null },
+
     orderStatus: {
       type: String,
       enum: OrderStatus,
-      default: OrderStatus.PAUSE,
+      default: OrderStatus.PENDING_PAYMENT,
+    },
+
+    /** Every status change, oldest first (shown to the customer as a timeline) */
+    statusHistory: {
+      type: [
+        {
+          _id: false,
+          status: { type: String, enum: OrderStatus, required: true },
+          at: { type: Date, default: Date.now },
+          actor: { type: String, enum: ["member", "admin", "payment", "system"], default: "system" },
+          note: { type: String, default: "" },
+        },
+      ],
+      default: () => [{ status: OrderStatus.PENDING_PAYMENT, actor: "member" }],
+    },
+
+    /** Courier details, filled when the order is shipped */
+    shipment: {
+      carrier: { type: String, default: "" },
+      trackingNumber: { type: String, default: "" },
+      trackingUrl: { type: String, default: "" },
+      shippedAt: { type: Date },
     },
 
     memberId: {

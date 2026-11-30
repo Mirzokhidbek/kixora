@@ -5,14 +5,17 @@
   "main": "src/server.ts",
   "scripts": {
     "start": "node dist/server.js",
-    "dev": "nodemon --exec ts-node src/server.ts",
-    "start:dev": "nodemon --exec ts-node src/server.ts",
+    "dev": "nodemon --watch src --exec ts-node src/server.ts",
+    "start:dev": "nodemon --watch src --exec ts-node src/server.ts",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "npm run clean && tsc && cp -r src/views dist/views",
     "typecheck": "tsc --noEmit",
     "test": "node --require ts-node/register --test test/*.test.ts",
-    "train": "nodemon --exec ts-node src/train.ts",
-    "test:e2e": "node --require ts-node/register --test --test-concurrency=1 --test-force-exit --test-timeout=120000 test/e2e/*.e2e.test.ts"
+    "test:e2e": "node --require ts-node/register --test --test-concurrency=1 --test-force-exit --test-timeout=120000 test/e2e/*.e2e.test.ts",
+    "seed:catalog": "ts-node src/scripts/seedCatalog.ts",
+    "images:optimize": "ts-node src/scripts/optimizeImages.ts",
+    "orders:migrate": "ts-node src/scripts/migrateOrderStatuses.ts",
+    "products:variants": "ts-node src/scripts/migrateProductVariants.ts"
   },
   "author": "MIT",
   "license": "ISC",
@@ -41,6 +44,7 @@
     "qrcode": "^1.5.4",
     "rate-limit-redis": "^4.3.1",
     "redis": "^4.7.1",
+    "sharp": "^0.35.6",
     "zod": "^3.25.76"
   },
   "devDependencies": {

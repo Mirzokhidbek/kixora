@@ -5,6 +5,27 @@
 $(document).ready(function () {
   console.log("KIXORA Footwear Management Script Loaded.");
 
+  function showSyncFeedback(message) {
+    const rawOnline = $("#aiAutoSyncStatusPill").data("ai-online");
+    const aiOnline = rawOnline === true || rawOnline === "true";
+    const banner = $("#catalogSyncFeedback");
+    const safePrefix = $("<div>").text(message).html();
+    banner
+      .removeClass("d-none alert-success alert-warning")
+      .addClass(aiOnline ? "alert-success border" : "alert-warning border")
+      .html(
+        aiOnline
+          ? `<i class="fa-solid fa-circle-check me-2"></i>${safePrefix} &mdash; Saved &amp; synced to AI catalog.`
+          : `<i class="fa-solid fa-triangle-exclamation me-2"></i>${safePrefix} &mdash; Saved (AI offline &mdash; use Reindex later).`
+      );
+  }
+
+  const pendingSyncMsg = sessionStorage.getItem("kixora_catalog_sync_msg");
+  if (pendingSyncMsg) {
+    sessionStorage.removeItem("kixora_catalog_sync_msg");
+    showSyncFeedback(pendingSyncMsg);
+  }
+
   // 1. Live Search by Model Name / Description
   $("#productSearchInput").on("keyup", function () {
     const value = $(this).val().toLowerCase().trim();
@@ -38,45 +59,115 @@ $(document).ready(function () {
     });
   }
 
-  // 3. Multi-Image Preloading & File Validation
-  $("#productImagesInput").on("change", function () {
-    const previewBox = $("#imagePreviewContainer");
-    previewBox.empty();
-    const files = this.files;
+  // 3. Multi-Image upload: drag & drop zone, card previews, validation (see image-uploader.js)
+  KixoraImages.createUploader(document.getElementById("productImagesInput"), {
+    previewEl: document.getElementById("imagePreviewContainer"),
+    title: "Drop studio photos here",
+  });
+  const editUploader = KixoraImages.createUploader(document.getElementById("editProductImages"), {
+    previewEl: document.getElementById("editNewImagesPreview"),
+    title: "Drop new photos to replace current ones",
+  });
 
-    if (!files || files.length === 0) return;
+  /**
+   * 3b. Stock by color & size: one row per color (from the colorways input), one column per EU size.
+   * A filled cell is a variant (0 = sold out, empty = not made). Writes "Color:size:stock, ..." into
+   * the hidden input (multipart create form) and keeps the total stock field in sync.
+   */
+  const EU_SIZES = [38, 39, 40, 41, 42, 43, 44, 45];
 
-    if (files.length > 5) {
-      alert("Maximum 5 photos allowed per product!");
-      this.value = "";
-      return false;
+  function createVariantMatrix(el) {
+    const colorsInput = $(el.dataset.colorsInput);
+    const totalInput = $(el.dataset.totalInput);
+    const output = $(el.dataset.output);
+    const cells = new Map(); // "color(lowercase):size" -> stock string
+
+    const colors = () =>
+      String(colorsInput.val() || "")
+        .split(",")
+        .map((c) => c.trim().replace(/\s+/g, " "))
+        .filter(Boolean)
+        .filter((c, i, all) => all.findIndex((x) => x.toLowerCase() === c.toLowerCase()) === i);
+    const key = (color, size) => `${color.toLowerCase()}:${size}`;
+
+    function variants() {
+      const list = [];
+      colors().forEach((color) =>
+        EU_SIZES.forEach((size) => {
+          const raw = cells.get(key(color, size));
+          if (raw !== undefined && raw !== "") list.push({ color, size, stock: Math.max(0, Math.floor(Number(raw) || 0)) });
+        })
+      );
+      return list;
     }
 
-    const validTypes = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
+    function sync() {
+      const list = variants();
+      output.val(list.map((v) => `${v.color}:${v.size}:${v.stock}`).join(", "));
+      const total = list.reduce((sum, v) => sum + v.stock, 0);
+      if (list.length) totalInput.val(total);
+      totalInput.prop("readonly", list.length > 0).toggleClass("bg-light", list.length > 0);
+      colors().forEach((color) => {
+        const rowTotal = list.filter((v) => v.color === color).reduce((sum, v) => sum + v.stock, 0);
+        $(el).find(`[data-row-total="${CSS.escape(color.toLowerCase())}"]`).text(rowTotal);
+      });
+      $(el).find("[data-grand-total]").text(total);
+    }
 
-    Array.from(files).forEach((file) => {
-      if (!validTypes.includes(file.type)) {
-        alert(`File "${file.name}" is not a supported image format!`);
+    function render() {
+      const list = colors();
+      if (!list.length) {
+        el.innerHTML = '<div class="text-muted small p-2 border rounded-2 bg-light">Add at least one color above to enter stock.</div>';
+        sync();
         return;
       }
+      const table = $('<table class="table table-sm align-middle mb-0 variant-matrix-table"></table>');
+      const head = $("<tr><th>Color</th></tr>");
+      EU_SIZES.forEach((size) => head.append($("<th class='text-center'></th>").text(size)));
+      head.append("<th class='text-end'>Total</th>");
+      table.append($("<thead></thead>").append(head));
+      const body = $("<tbody></tbody>");
+      list.forEach((color) => {
+        const row = $("<tr></tr>").append($("<th class='fw-semibold text-dark'></th>").text(color));
+        EU_SIZES.forEach((size) => {
+          const input = $('<input type="number" min="0" step="1" class="form-control form-control-sm text-center vm-cell" placeholder="–">')
+            .attr("aria-label", `${color} EU ${size} stock`)
+            .val(cells.get(key(color, size)) ?? "")
+            .on("input", function () {
+              cells.set(key(color, size), this.value);
+              $(this).toggleClass("sold-out", this.value !== "" && Number(this.value) === 0);
+              sync();
+            });
+          input.toggleClass("sold-out", input.val() !== "" && Number(input.val()) === 0);
+          row.append($("<td></td>").append(input));
+        });
+        row.append($("<td class='text-end fw-bold font-monospace'></td>").attr("data-row-total", color.toLowerCase()));
+        body.append(row);
+      });
+      const foot = $("<tr class='table-light'><th>Total</th></tr>");
+      EU_SIZES.forEach(() => foot.append("<td></td>"));
+      foot.append("<td class='text-end fw-bold font-monospace' data-grand-total></td>");
+      table.append(body).append($("<tfoot></tfoot>").append(foot));
+      $(el).empty().append($('<div class="table-responsive border rounded-2"></div>').append(table));
+      sync();
+    }
 
-      if (file.size > 5 * 1024 * 1024) {
-        alert(`File "${file.name}" exceeds 5MB size limit!`);
-        return;
-      }
+    colorsInput.on("input", render);
+    render();
 
-      const reader = new FileReader();
-      reader.onload = function (e) {
-        const imgEl = $("<img>")
-          .addClass("preview-img-item shadow-sm rounded border")
-          .attr("src", e.target.result)
-          .attr("alt", file.name)
-          .css({ width: "60px", height: "60px", objectFit: "contain", background: "#f9fafb", padding: "4px" });
-        previewBox.append(imgEl);
-      };
-      reader.readAsDataURL(file);
-    });
-  });
+    return {
+      variants,
+      /** Fill from saved variants (edit modal) */
+      load(list) {
+        cells.clear();
+        (list || []).forEach((v) => cells.set(key(v.color, v.size), String(v.stock)));
+        render();
+      },
+    };
+  }
+
+  createVariantMatrix(document.getElementById("addVariantMatrix"));
+  const editMatrix = createVariantMatrix(document.getElementById("editVariantMatrix"));
 
   // 4. AJAX Product Status Toggle (PROCESS / PAUSE / DELETE)
   $(".product-status-select").on("change", function () {
@@ -85,15 +176,25 @@ $(document).ready(function () {
 
     axios
       .post(`/admin/product/${id}`, { productStatus: productStatus })
-      .then((response) => {
+      .then(() => {
         const badge = $(`#status-badge-${id}`);
         badge
           .removeClass("process pause delete")
           .addClass(productStatus.toLowerCase())
           .text(productStatus);
 
+        const caption = $(`#status-caption-${id}`);
+        if (productStatus === "PROCESS") {
+          caption.html('<span class="text-success">Live in Store &amp; AI</span>');
+        } else if (productStatus === "PAUSE") {
+          caption.html('<span class="text-muted">Hidden (Draft)</span>');
+        } else {
+          caption.html('<span class="text-danger">Removed</span>');
+        }
+
         badge.css("transform", "scale(1.15)");
         setTimeout(() => badge.css("transform", "scale(1)"), 200);
+        showSyncFeedback(`Status updated to ${productStatus}`);
       })
       .catch((err) => {
         alert("Failed to update product status!");
@@ -110,6 +211,7 @@ $(document).ready(function () {
     const collection = $(this).data("collection");
     const size = $(this).data("size");
     const desc = $(this).data("desc");
+    const variants = $(this).data("variants") || [];
 
     $("#editProductId").val(id);
     $("#editProductName").val(name);
@@ -118,7 +220,10 @@ $(document).ready(function () {
     $("#editProductCollection").val(collection);
     $("#editProductSize").val(size);
     $("#editProductDesc").val(desc);
-    $("#editProductSizeStock").val($(this).data("sizestock") || "");
+    $("#editProductCompareAt").val($(this).data("compare-at") || "");
+    $("#editProductColors").val($(this).data("colors") || "");
+    editMatrix.load(variants);
+    $("#editProductStatus").val($(this).data("status") || "PROCESS");
     $("#editProductMaterial").val($(this).data("material") || "");
     $("#editProductMidsole").val($(this).data("midsole") || "");
     $("#editProductOutsole").val($(this).data("outsole") || "");
@@ -126,60 +231,32 @@ $(document).ready(function () {
 
     // Current images (a missing file shows a placeholder so the admin can see it needs replacing)
     const images = $(this).data("images") || [];
-    const current = $("#editCurrentImages").empty();
-    if (!images.length) current.append('<span class="text-muted small">No images</span>');
-    images.forEach((src) => {
-      $("<img>")
-        .attr({ src, alt: "" })
-        .addClass("rounded border")
-        .css({ width: 64, height: 64, objectFit: "cover" })
-        .on("error", function () {
-          $(this).replaceWith(
-            '<div class="rounded border d-flex align-items-center justify-content-center text-danger small" style="width:64px;height:64px;font-size:0.65rem;">Missing</div>'
-          );
-        })
-        .appendTo(current);
-    });
-    $("#editProductImages").val("");
-    $("#editNewImagesPreview").empty();
+    KixoraImages.renderGallery(document.getElementById("editCurrentImages"), images);
+    editUploader.reset();
 
     const editModal = new bootstrap.Modal(document.getElementById("editProductModal"));
     editModal.show();
-  });
-
-  // Preview newly chosen replacement images
-  $("#editProductImages").on("change", function () {
-    const preview = $("#editNewImagesPreview").empty();
-    const files = Array.from(this.files || []);
-    if (files.length > 5) {
-      alert("You can upload up to 5 images.");
-      this.value = "";
-      return;
-    }
-    files.forEach((file) => {
-      $("<img>")
-        .attr({ src: URL.createObjectURL(file), alt: "" })
-        .addClass("rounded border border-dark")
-        .css({ width: 64, height: 64, objectFit: "cover" })
-        .appendTo(preview);
-    });
   });
 
   // 6. Submit Product Edit via AJAX
   $("#editProductForm").on("submit", function (e) {
     e.preventDefault();
     const id = $("#editProductId").val();
+    const colorsVal = $("#editProductColors").val().trim();
     const payload = {
       productName: $("#editProductName").val().trim(),
       productPrice: Number($("#editProductPrice").val()),
+      productCompareAtPrice: $("#editProductCompareAt").val() === "" ? null : Number($("#editProductCompareAt").val()),
       productLeftCount: Number($("#editProductLeftCount").val()),
       // empty selects are omitted (undefined is dropped by JSON) so a value the
       // dropdown doesn't list is kept instead of being sent as null
       productCollection: $("#editProductCollection").val() || undefined,
+      productStatus: $("#editProductStatus").val() || undefined,
+      productColors: colorsVal ? colorsVal : undefined,
       productSize: $("#editProductSize").val() || undefined,
       productDesc: $("#editProductDesc").val().trim(),
-      // empty = keep the current per-size stock
-      productSizeStock: $("#editProductSizeStock").val().trim() || undefined,
+      // color x size stock; an empty grid removes the variants (the total above is used then)
+      productVariants: editMatrix.variants(),
       productMaterial: $("#editProductMaterial").val().trim(),
       productMidsole: $("#editProductMidsole").val().trim(),
       productOutsole: $("#editProductOutsole").val().trim(),
@@ -200,6 +277,10 @@ $(document).ready(function () {
         return axios.post(`/admin/product/${id}/images`, formData);
       })
       .then(() => {
+        sessionStorage.setItem(
+          "kixora_catalog_sync_msg",
+          files.length ? "Product details & images updated" : "Product details updated"
+        );
         window.location.reload();
       })
       .catch((err) => {

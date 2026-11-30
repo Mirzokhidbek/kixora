@@ -1,0 +1,111 @@
+services:
+  # ----------------------------------------------------------------------------
+  # KIXORA AI AGENT (FastAPI + LangGraph + FastMCP + ChromaDB)
+  # Internal service only; NOT exposed publicly to the host network
+  # ----------------------------------------------------------------------------
+  kixora-ai-agent:
+    build:
+      context: ./ai-agent
+      dockerfile: Dockerfile
+    container_name: kixora-ai-agent
+    restart: unless-stopped
+    expose:
+      - "8001"
+    environment:
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash}
+      - GEMINI_ROUTER_MODEL=${GEMINI_ROUTER_MODEL:-gemini-3.5-flash-lite}
+      - GEMINI_THINKING_BUDGET=${GEMINI_THINKING_BUDGET:-0}
+      - GEMINI_REASONING_EFFORT=${GEMINI_REASONING_EFFORT:-minimal}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-models/gemini-embedding-001}
+      - KIXORA_API_URL=http://kixora-backend:3001
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET}
+      - USE_MCP_STDIO=true
+      - CHROMA_DIR=/app/data/chroma_db
+      - ANALYTICS_DB=/app/data/analytics.db
+    volumes:
+      # Persistent storage for ChromaDB embeddings, checkpoints.db, and analytics.db
+      - kixora_ai_data:/app/data
+    networks:
+      - kixora-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # ----------------------------------------------------------------------------
+  # KIXORA BACKEND (Express 5 + TypeScript + Mongoose + EJS Admin Panel)
+  # ----------------------------------------------------------------------------
+  kixora-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kixora-backend
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - NODE_ENV=production
+      # In production, specify your MongoDB Atlas connection string in .env (e.g. mongodb+srv://...).
+      # For local Docker Compose simulation with host-running MongoDB, host.docker.internal is used.
+      - MONGO_URL=${MONGO_URL:-${MONGO_DEV:-mongodb://host.docker.internal:27017/kixora}}
+      - JWT_SECRET=${JWT_SECRET}
+      - SESSION_SECRET=${SESSION_SECRET}
+      - AI_AGENT_URL=http://kixora-ai-agent:8001
+      - INTERNAL_API_SECRET=${INTERNAL_API_SECRET}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+    volumes:
+      - kixora_uploads:/app/uploads
+    depends_on:
+      kixora-ai-agent:
+        condition: service_healthy
+    networks:
+      - kixora-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/healthz').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # ----------------------------------------------------------------------------
+  # KIXORA CLIENT (React Vite SPA + MUI Theme)
+  # ----------------------------------------------------------------------------
+  kixora-client:
+    build:
+      context: ./kixora-client
+      dockerfile: Dockerfile
+      args:
+        - VITE_API_URL=${VITE_API_URL:-http://localhost:3001}
+    container_name: kixora-client
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - API_ORIGIN=http://kixora-backend:3001
+    depends_on:
+      kixora-backend:
+        condition: service_healthy
+    networks:
+      - kixora-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  kixora_ai_data:
+    name: kixora_ai_data
+  kixora_uploads:
+    name: kixora_uploads
+
+networks:
+  kixora-network:
+    name: kixora-network
+    driver: bridge

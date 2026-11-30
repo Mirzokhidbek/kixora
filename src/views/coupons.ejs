@@ -1,0 +1,196 @@
+<%- include('includes/header') %>
+
+<%
+  const now = new Date();
+  const money = (n) => '$' + Number(n || 0).toFixed(2);
+  const typeLabel = (c) => c.type === 'FREE_SHIPPING' ? 'Free delivery' : c.type === 'FIXED' ? money(c.value) + ' off' : c.value + '% off' + (c.maxDiscount ? ' (max ' + money(c.maxDiscount) + ')' : '');
+  const stateOf = (c) => {
+    if (!c.isActive) return { label: 'Paused', cls: 'pause' };
+    if (c.endsAt && new Date(c.endsAt) < now) return { label: 'Expired', cls: 'delete' };
+    if (c.startsAt && new Date(c.startsAt) > now) return { label: 'Scheduled', cls: 'processing' };
+    if (c.usageLimit && c.usedCount >= c.usageLimit) return { label: 'Used up', cls: 'returned' };
+    return { label: 'Live', cls: 'active' };
+  };
+  const fmtDate = (d) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const liveCount = coupons.filter((c) => stateOf(c).label === 'Live').length;
+  const totalGiven = coupons.reduce((sum, c) => sum + (c.discountGiven || 0), 0);
+%>
+
+<main class="container-fluid px-lg-5 my-4 flex-grow-1">
+  <!-- Title Bar -->
+  <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+    <div>
+      <div class="d-flex align-items-center gap-2 mb-1">
+        <h2 class="fw-bold text-dark mb-0 tracking-tight" style="font-size: 1.45rem;">Promo Codes</h2>
+        <span class="badge bg-dark text-white rounded-pill px-2.5 py-1" style="font-size: 0.75rem; font-weight: 600;">
+          <%= liveCount %> Live
+        </span>
+      </div>
+      <p class="text-muted mb-0 small">
+        Discount codes customers enter at checkout. Totals are always recalculated on the server.
+        Discount given so far: <strong class="text-dark"><%= money(totalGiven) %></strong>
+      </p>
+    </div>
+    <button type="button" class="btn-brand-dark rounded-2 px-3 py-2" data-bs-toggle="modal" data-bs-target="#couponModal">
+      <i class="fa-solid fa-plus me-1"></i> New Promo Code
+    </button>
+  </div>
+
+  <div class="admin-table-container">
+    <div class="table-responsive">
+      <table class="table admin-table align-middle mb-0" id="couponsTable">
+        <thead>
+          <tr>
+            <th scope="col" class="ps-4">Code</th>
+            <th scope="col">Discount</th>
+            <th scope="col">Conditions</th>
+            <th scope="col">Valid</th>
+            <th scope="col">Uses</th>
+            <th scope="col">Given</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="text-center pe-4">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% if (coupons.length) { %>
+            <% coupons.forEach((c) => { const st = stateOf(c); %>
+              <tr>
+                <td class="ps-4">
+                  <span class="font-monospace fw-bold text-dark" style="letter-spacing: 0.04em;"><%= c.code %></span>
+                  <% if (c.description) { %><div class="text-muted" style="font-size: 0.74rem; max-width: 220px;"><%= c.description %></div><% } %>
+                </td>
+                <td><span class="fw-semibold text-dark" style="font-size: 0.85rem;"><%= typeLabel(c) %></span></td>
+                <td class="text-muted" style="font-size: 0.76rem; line-height: 1.45;">
+                  <% if (c.minSubtotal) { %>Min. bag <%= money(c.minSubtotal) %><br><% } %>
+                  <% if (c.collections && c.collections.length) { %>Only <%= c.collections.join(', ') %><br><% } %>
+                  <% if (c.excludeSaleItems) { %>Not on sale items<br><% } %>
+                  <% if (c.perMemberLimit) { %><%= c.perMemberLimit %>× per customer<% } else { %>Unlimited per customer<% } %>
+                </td>
+                <td class="text-muted" style="font-size: 0.76rem;">
+                  <% if (c.startsAt || c.endsAt) { %>
+                    <%= c.startsAt ? fmtDate(c.startsAt) : 'Now' %> – <%= c.endsAt ? fmtDate(c.endsAt) : 'no end' %>
+                  <% } else { %>Always<% } %>
+                </td>
+                <td class="font-monospace" style="font-size: 0.82rem;">
+                  <%= c.usedCount || 0 %><span class="text-muted"> / <%= c.usageLimit || '∞' %></span>
+                </td>
+                <td class="font-monospace" style="font-size: 0.82rem;"><%= money(c.discountGiven) %></td>
+                <td><span class="badge-status <%= st.cls %>"><%= st.label %></span></td>
+                <td class="text-center pe-4">
+                  <button type="button" class="btn btn-sm <%= c.isActive ? 'btn-outline-secondary' : 'btn-outline-success' %> rounded-2 px-2.5 py-1 coupon-toggle-btn"
+                          style="font-size: 0.78rem;" data-id="<%= c._id %>" data-active="<%= c.isActive ? 'false' : 'true' %>">
+                    <%= c.isActive ? 'Pause' : 'Activate' %>
+                  </button>
+                </td>
+              </tr>
+            <% }) %>
+          <% } else { %>
+            <tr>
+              <td colspan="8" class="text-center py-5 text-muted">
+                <i class="fa-solid fa-ticket fa-2x mb-2 d-block opacity-50"></i>
+                <div class="fw-bold text-dark">No promo codes yet</div>
+                <p class="small mb-0">Create one, e.g. <code>WELCOME10</code> for 10% off a first order.</p>
+              </td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- New Promo Code Modal -->
+  <div class="modal fade" id="couponModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+      <div class="modal-content overflow-hidden">
+        <form id="couponForm">
+          <div class="modal-header bg-dark text-white border-0 py-3 px-4">
+            <div class="d-flex align-items-center gap-2">
+              <i class="fa-solid fa-ticket"></i>
+              <h6 class="modal-title fw-bold mb-0">New Promo Code</h6>
+            </div>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body p-4">
+            <div class="row g-3">
+              <div class="col-md-4">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="couponCode">CODE</label>
+                <input type="text" class="form-control-modern w-100 font-monospace text-uppercase" id="couponCode" required minlength="3" maxlength="30" pattern="[A-Za-z0-9_-]+" placeholder="SUMMER25">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="couponType">TYPE</label>
+                <select class="form-select-modern w-100" id="couponType">
+                  <option value="PERCENT">Percent off</option>
+                  <option value="FIXED">Fixed amount off ($)</option>
+                  <option value="FREE_SHIPPING">Free delivery</option>
+                </select>
+              </div>
+              <div class="col-md-2" id="couponValueBox">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="couponValue" id="couponValueLabel">PERCENT</label>
+                <input type="number" step="0.01" min="0" class="form-control-modern w-100" id="couponValue" placeholder="15">
+              </div>
+              <div class="col-md-2" id="couponMaxBox">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="couponMax">MAX ($)</label>
+                <input type="number" step="0.01" min="0" class="form-control-modern w-100" id="couponMax" placeholder="optional">
+              </div>
+
+              <div class="col-12">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="couponDescription">DESCRIPTION (SHOWN TO CUSTOMERS)</label>
+                <input type="text" class="form-control-modern w-100" id="couponDescription" maxlength="200" placeholder="e.g. Summer sale: 15% off running shoes">
+              </div>
+
+              <div class="col-md-4">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="couponMinSubtotal">MINIMUM BAG ($)</label>
+                <input type="number" step="0.01" min="0" class="form-control-modern w-100" id="couponMinSubtotal" placeholder="0">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="couponUsageLimit">TOTAL USES</label>
+                <input type="number" min="1" step="1" class="form-control-modern w-100" id="couponUsageLimit" placeholder="unlimited">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="couponPerMember">USES PER CUSTOMER</label>
+                <input type="number" min="1" step="1" class="form-control-modern w-100" id="couponPerMember" value="1" placeholder="unlimited">
+              </div>
+
+              <div class="col-md-6">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="couponStartsAt">STARTS</label>
+                <input type="datetime-local" class="form-control-modern w-100" id="couponStartsAt">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="couponEndsAt">ENDS</label>
+                <input type="datetime-local" class="form-control-modern w-100" id="couponEndsAt">
+              </div>
+
+              <div class="col-md-8">
+                <div class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">ONLY FOR COLLECTIONS (NONE = ALL)</div>
+                <div class="d-flex flex-wrap gap-3">
+                  <% ['SNEAKERS', 'RUNNING', 'BOOTS', 'CASUAL', 'LIMITED_DROP'].forEach((col) => { %>
+                    <label class="form-check-label small d-flex align-items-center gap-1">
+                      <input type="checkbox" class="form-check-input coupon-collection" value="<%= col %>"> <%= col %>
+                    </label>
+                  <% }) %>
+                </div>
+              </div>
+              <div class="col-md-4">
+                <div class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">SALE ITEMS</div>
+                <label class="form-check-label small d-flex align-items-center gap-1">
+                  <input type="checkbox" class="form-check-input" id="couponExcludeSale"> Don't discount items already on sale
+                </label>
+              </div>
+            </div>
+            <div class="text-danger small mt-3 d-none" id="couponError"></div>
+          </div>
+          <div class="modal-footer bg-light border-0 py-2.5 px-4">
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-2 px-3" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn-brand-dark rounded-2 px-3 py-1.5" id="couponSubmit">
+              <i class="fa-solid fa-check me-1"></i> Create Code
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="/js/coupons.js"></script>
+
+<%- include('includes/footer') %>

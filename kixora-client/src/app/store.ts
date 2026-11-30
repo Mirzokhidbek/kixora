@@ -10,12 +10,14 @@ import { configureStore } from "@reduxjs/toolkit";
 import homePageReducer from "./screens/homePage/slice";
 import productsPageReducer from "./screens/productsPage/slice";
 import ordersPageReducer from "./screens/ordersPage/slice";
+import aiAssistantReducer from "../features/ai-assistant/slice/aiAssistantSlice";
 
 export const store = configureStore({
   reducer: {
     homePage: homePageReducer,
     productsPage: productsPageReducer,
     ordersPage: ordersPageReducer,
+    aiAssistant: aiAssistantReducer,
   },
 });
 

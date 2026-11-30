@@ -14,6 +14,7 @@ import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import { useNavigate } from "react-router-dom";
 import type { Product } from "../../../lib/types/product";
 import { getImageUrl } from "../../../lib/config";
+import { firstAvailableColor, firstAvailableSize, hasVariants } from "../../../lib/stock";
 
 interface WishlistDrawerProps {
   open: boolean;
@@ -21,7 +22,7 @@ interface WishlistDrawerProps {
   wishlist: Product[];
   onRemove: (productId: string) => void;
   onClear: () => void;
-  onAddToCart: (product: any, quantity?: number, size?: number, color?: string) => void;
+  onAddToCart: (product: any, quantity?: number, size?: number, color?: string) => boolean | void;
 }
 
 export function WishlistDrawer({
@@ -34,13 +35,24 @@ export function WishlistDrawer({
 }: WishlistDrawerProps) {
   const navigate = useNavigate();
 
+  const addWishlistItem = (item: Product): boolean => {
+    if ((item.productLeftCount ?? 0) <= 0) return false;
+    const chosenColor = hasVariants(item) ? firstAvailableColor(item) : undefined;
+    const chosenSize = firstAvailableSize(item, 42, chosenColor);
+    const added = onAddToCart(item, 1, chosenSize, chosenColor);
+    if (added !== false) {
+      onRemove(item._id);
+      return true;
+    }
+    return false;
+  };
 
   const handleMoveAllToBag = () => {
+    let anyAdded = false;
     wishlist.forEach((item) => {
-      onAddToCart(item, 1, item.productSizes?.[0] || 42, "Standard");
+      if (addWishlistItem(item)) anyAdded = true;
     });
-    onClear();
-    onClose();
+    if (anyAdded) onClose();
   };
 
   return (
@@ -52,11 +64,11 @@ export function WishlistDrawer({
         paper: {
           sx: {
             width: { xs: "100%", sm: 420 },
-            bgcolor: "#ffffff",
-            color: "#111827",
+            bgcolor: "#F3F2EE",
+            color: "#141413",
             display: "flex",
             flexDirection: "column",
-            boxShadow: "-10px 0 40px rgba(0, 0, 0, 0.15)",
+            boxShadow: "-10px 0 40px rgba(20, 20, 19, 0.14)",
           },
         },
       }}
@@ -66,10 +78,11 @@ export function WishlistDrawer({
         sx={{
           p: 2.5,
           px: 3,
+          bgcolor: "#FFFFFF",
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          borderBottom: "1px solid #f3f4f6",
+          borderBottom: "1px solid rgba(20, 20, 19, 0.08)",
         }}
       >
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.2 }}>
@@ -183,7 +196,7 @@ export function WishlistDrawer({
                 }}
               >
                 <Avatar
-                  src={getImageUrl(item.productImages?.[0])}
+                  src={getImageUrl(item.productImages?.[0], 480)}
                   variant="rounded"
                   sx={{
                     width: 74,
@@ -191,7 +204,7 @@ export function WishlistDrawer({
                     borderRadius: "10px",
                     bgcolor: "#ffffff",
                     border: "1px solid #e5e7eb",
-                    objectFit: "cover",
+                    "& img": { objectFit: "contain", p: 0.5 }, // Avatar crops its img by default
                   }}
                 />
 
@@ -225,7 +238,7 @@ export function WishlistDrawer({
                     </Box>
 
                     <Typography variant="caption" sx={{ color: "#6b7280", fontWeight: 600, display: "block", mt: 0.3 }}>
-                      {item.productCollection || "Sneakers"} &bull; EU {item.productSizes?.[0] || 42}
+                      {item.productCollection || "Sneakers"} &bull; EU {firstAvailableSize(item)}
                     </Typography>
                   </Box>
 
@@ -237,11 +250,9 @@ export function WishlistDrawer({
                     <Button
                       size="small"
                       variant="contained"
+                      disabled={(item.productLeftCount ?? 0) <= 0}
                       startIcon={<AddShoppingCartIcon sx={{ fontSize: 14 }} />}
-                      onClick={() => {
-                        onAddToCart(item, 1, item.productSizes?.[0] || 42, "Standard");
-                        onRemove(item._id);
-                      }}
+                      onClick={() => addWishlistItem(item)}
                       sx={{
                         bgcolor: "#111827",
                         color: "#ffffff",

@@ -3,6 +3,7 @@ import { HTTPCode } from "../libs/Errors";
 import ProductService from "../services/Product.service";
 import { shapeIntoMongooseObjectId } from "../libs/config";
 import { aiSearchSchema, parse, productBatchSchema, productInquirySchema } from "../libs/validation";
+import catalogSyncService from "../services/CatalogSync.service";
 
 const productService = new ProductService();
 
@@ -26,6 +27,12 @@ const productController = {
   getProduct: async (req: Request, res: Response) => {
     const memberId = req.member?._id ? shapeIntoMongooseObjectId(req.member._id) : undefined;
     res.status(HTTPCode.OK).json(await productService.getProduct(memberId, String(req.params.id)));
+  },
+
+  /** SPA: Catalog monotonic version for lightweight freshness detection **/
+  getCatalogVersion: (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(HTTPCode.OK).json({ catalogVersion: catalogSyncService.getCatalogVersion() });
   },
 
   /** SPA: AI natural-language search **/

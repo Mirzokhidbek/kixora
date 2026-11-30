@@ -6,67 +6,69 @@
  * sorting, pagination, and fetching detailed product info by ID.
  */
 
-import axios from "axios";
-import { serverApi } from "../../lib/config";
+import { httpClient } from "../../lib/api/httpClient";
 import type { AISearchResponse, Product, ProductInquiry } from "../../lib/types/product";
 import type { MyReviewState, ProductReview, ProductReviewsPage, ReviewInput } from "../../lib/types/review";
 
-class ProductService {
-  private readonly path: string;
-
-  constructor() {
-    this.path = serverApi;
-  }
-
+export class ProductService {
   /** Current price/stock for bag items; products no longer sold are simply absent */
   public async getProductsBatch(ids: string[]): Promise<Product[]> {
-    const result = await axios.get(`${this.path}/product/batch`, { params: { ids: ids.join(",") }, withCredentials: true });
+    const result = await httpClient.get<Product[]>("/product/batch", { params: { ids: ids.join(",") } });
     return result.data;
+  }
+
+  /** Lightweight catalog mutation timestamp check so focused tabs detect Admin edits */
+  public async getCatalogVersion(): Promise<number | null> {
+    try {
+      const result = await httpClient.get<{ catalogVersion?: number }>("/product/version");
+      return typeof result.data?.catalogVersion === "number" ? result.data.catalogVersion : null;
+    } catch {
+      return null;
+    }
   }
 
   // ---------- Likes (account wishlist) ----------
   public async getLikedProducts(): Promise<Product[]> {
-    const result = await axios.get(`${this.path}/product/liked`, { withCredentials: true });
+    const result = await httpClient.get<Product[]>("/product/liked");
     return result.data;
   }
 
   /** Merges a guest wishlist into the account; returns the account's liked products */
   public async syncLikes(productIds: string[]): Promise<Product[]> {
-    const result = await axios.post(`${this.path}/product/liked/sync`, { productIds }, { withCredentials: true });
+    const result = await httpClient.post<Product[]>("/product/liked/sync", { productIds });
     return result.data;
   }
 
   public async likeProduct(productId: string): Promise<{ liked: boolean; productLikes: number }> {
-    const result = await axios.post(`${this.path}/product/${productId}/like`, {}, { withCredentials: true });
+    const result = await httpClient.post<{ liked: boolean; productLikes: number }>(`/product/${productId}/like`, {});
     return result.data;
   }
 
   public async unlikeProduct(productId: string): Promise<{ liked: boolean; productLikes: number }> {
-    const result = await axios.delete(`${this.path}/product/${productId}/like`, { withCredentials: true });
+    const result = await httpClient.delete<{ liked: boolean; productLikes: number }>(`/product/${productId}/like`);
     return result.data;
   }
 
   // ---------- Reviews ----------
   public async getReviews(productId: string, page = 1, limit = 5): Promise<ProductReviewsPage> {
-    const result = await axios.get(`${this.path}/product/${productId}/reviews`, {
+    const result = await httpClient.get<ProductReviewsPage>(`/product/${productId}/reviews`, {
       params: { page, limit },
-      withCredentials: true,
     });
     return result.data;
   }
 
   public async getMyReview(productId: string): Promise<MyReviewState> {
-    const result = await axios.get(`${this.path}/product/${productId}/reviews/me`, { withCredentials: true });
+    const result = await httpClient.get<MyReviewState>(`/product/${productId}/reviews/me`);
     return result.data;
   }
 
   public async saveMyReview(productId: string, input: ReviewInput): Promise<ProductReview> {
-    const result = await axios.put(`${this.path}/product/${productId}/reviews/me`, input, { withCredentials: true });
+    const result = await httpClient.put<ProductReview>(`/product/${productId}/reviews/me`, input);
     return result.data;
   }
 
   public async deleteMyReview(productId: string): Promise<void> {
-    await axios.delete(`${this.path}/product/${productId}/reviews/me`, { withCredentials: true });
+    await httpClient.delete(`/product/${productId}/reviews/me`);
   }
 
   /**
@@ -75,8 +77,7 @@ class ProductService {
    * @returns Intent extraction, recommendation and matched products
    */
   public async aiSearchProducts(query: string): Promise<AISearchResponse> {
-    // errors propagate so the dialog can show the real reason (503 AI unavailable, 429 rate limit)
-    const result = await axios.post(`${this.path}/product/ai-search`, { query }, { withCredentials: true });
+    const result = await httpClient.post<any>("/product/ai-search", { query });
     const data = result.data || {};
     return {
       query: data.query || query,
@@ -90,7 +91,6 @@ class ProductService {
     };
   }
 
-
   /**
    * Fetch paginated list of products with optional search and category filters.
    * @param inquiry - Query options: page, limit, order, category, search
@@ -103,21 +103,19 @@ class ProductService {
   /** Products plus the total match count (from the X-Total-Count header) for pagination */
   public async getProductsPage(inquiry: ProductInquiry): Promise<{ products: Product[]; total: number }> {
     try {
-      let url = `${this.path}/product/all?order=${inquiry.order || "createdAt"}&page=${inquiry.page}&limit=${inquiry.limit}`;
-      if (inquiry.productCollection) {
-        url += `&productCollection=${inquiry.productCollection}`;
-      }
-      if (inquiry.search) {
-        url += `&search=${encodeURIComponent(inquiry.search)}`;
-      }
-      if (inquiry.size) {
-        url += `&size=${inquiry.size}`;
-      }
-      if (inquiry.color) {
-        url += `&color=${encodeURIComponent(inquiry.color)}`;
-      }
+      const params: Record<string, any> = {
+        order: inquiry.order || "createdAt",
+        page: inquiry.page,
+        limit: inquiry.limit,
+      };
+      if (inquiry.productCollection) params.productCollection = inquiry.productCollection;
+      if (inquiry.search) params.search = inquiry.search;
+      if (inquiry.size) params.size = inquiry.size;
+      if (inquiry.color) params.color = inquiry.color;
+      if (inquiry.minPrice !== undefined) params.minPrice = inquiry.minPrice;
+      if (inquiry.maxPrice !== undefined) params.maxPrice = inquiry.maxPrice;
 
-      const result = await axios.get(url, { withCredentials: true });
+      const result = await httpClient.get<Product[]>("/product/all", { params });
       const products: Product[] = Array.isArray(result.data) ? result.data : [];
       const header = Number(result.headers["x-total-count"]);
       return { products, total: Number.isFinite(header) ? header : products.length };
@@ -134,8 +132,7 @@ class ProductService {
    */
   public async getProduct(productId: string): Promise<Product> {
     try {
-      const url = `${this.path}/product/${productId}`;
-      const result = await axios.get(url, { withCredentials: true });
+      const result = await httpClient.get<Product>(`/product/${productId}`);
       return result.data;
     } catch (err) {
       console.log("Error, getProduct:", err);
@@ -144,6 +141,5 @@ class ProductService {
   }
 }
 
+export const productService = new ProductService();
 export default ProductService;
-
-

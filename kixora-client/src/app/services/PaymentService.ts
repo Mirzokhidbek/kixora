@@ -1,5 +1,4 @@
-import axios from "axios";
-import { serverApi } from "../../lib/config";
+import { httpClient } from "../../lib/api/httpClient";
 import type { Order } from "../../lib/types/order";
 
 export type PaymentMethod = "TEST" | "MANUAL";
@@ -11,19 +10,18 @@ export interface PaymentConfig {
 }
 
 /** Payments are confirmed by the server only; the client never marks an order as paid */
-class PaymentService {
-  private readonly path = serverApi;
-
+export class PaymentService {
   public async getConfig(): Promise<PaymentConfig> {
-    const result = await axios.get(`${this.path}/payment/config`, { withCredentials: true });
+    const result = await httpClient.get<PaymentConfig>("/payment/config");
     return result.data;
   }
 
   /** Test mode only: simulated provider confirms the payment (no real money) */
   public async payWithTestProvider(orderId: string): Promise<Order> {
-    const result = await axios.post(`${this.path}/payment/test/pay`, { orderId }, { withCredentials: true });
+    const result = await httpClient.post<Order>("/payment/test/pay", { orderId });
     return result.data;
   }
 }
 
+export const paymentService = new PaymentService();
 export default PaymentService;

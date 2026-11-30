@@ -177,8 +177,8 @@
 <script nonce="<%= cspNonce %>">
   $(document).ready(function() {
     // 1. Revenue Chart with Vibrant Gradient & Colored Points
-    const months = <%- JSON.stringify(orderMetrics && orderMetrics.monthlySales ? orderMetrics.monthlySales.months : ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]) %>;
-    const revenues = <%- JSON.stringify(orderMetrics && orderMetrics.monthlySales ? orderMetrics.monthlySales.revenues : [0, 0, 0, 0, 0, 0]) %>;
+    const months = <%- JSON.stringify(orderMetrics && orderMetrics.monthlySales ? orderMetrics.monthlySales.months : ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]).replace(/</g, "\\u003c") %>;
+    const revenues = <%- JSON.stringify(orderMetrics && orderMetrics.monthlySales ? orderMetrics.monthlySales.revenues : [0, 0, 0, 0, 0, 0]).replace(/</g, "\\u003c") %>;
 
     const ctxRev = document.getElementById('revenueChart');
     if (ctxRev) {
@@ -265,7 +265,7 @@
     }
 
     // 2. Collection Breakdown with Vibrant Palette (Colors on the Chart Doughnut)
-    const categoryData = <%- JSON.stringify(productMetrics && productMetrics.categoryBreakdown ? productMetrics.categoryBreakdown : {}) %>;
+    const categoryData = <%- JSON.stringify(productMetrics && productMetrics.categoryBreakdown ? productMetrics.categoryBreakdown : {}).replace(/</g, "\\u003c") %>;
     const catLabels = ['Sneakers', 'Running', 'Boots', 'Limited Drop'];
     const catValues = [
       categoryData['SNEAKERS'] || categoryData['DISH'] || 1,

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300" role="img" aria-label="Kixora footwear image unavailable">
+  <rect width="400" height="300" fill="#F5F5F4" />
+  <g transform="translate(88, 68)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Soft floor shadow -->
+    <ellipse cx="112" cy="118" rx="92" ry="8" fill="#E7E5E4" stroke="none" />
+
+    <!-- Minimalist luxury sneaker silhouette -->
+    <path
+      d="M28 96 L36 62 C39 49 48 44 58 49 C74 58 92 61 112 52 L134 40 C142 36 150 40 156 48 L178 72 C192 78 206 83 208 94 C209 102 204 108 194 109 L36 109 C29 109 26 103 28 96 Z"
+      fill="#ECEAE6"
+      stroke="#A8A29E"
+      stroke-width="2.2"
+    />
+
+    <!-- Outsole line -->
+    <path
+      d="M28 99 L207 99"
+      stroke="#A8A29E"
+      stroke-width="1.8"
+    />
+
+    <!-- Collar & heel tab detail -->
+    <path
+      d="M36 66 C56 72 86 73 114 58"
+      stroke="#C6C1BA"
+      stroke-width="1.6"
+    />
+
+    <!-- Minimalist lace strokes -->
+    <path d="M135 48 L145 53 M145 56 L155 61 M156 64 L166 69" stroke="#A8A29E" stroke-width="1.8" />
+  </g>
+
+  <!-- Subtle brand & caption -->
+  <text
+    x="200"
+    y="222"
+    text-anchor="middle"
+    font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+    font-size="11"
+    font-weight="700"
+    letter-spacing="2.4"
+    fill="#A8A29E"
+  >
+    KIXORA
+  </text>
+  <text
+    x="200"
+    y="241"
+    text-anchor="middle"
+    font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+    font-size="11.5"
+    font-weight="500"
+    fill="#78716C"
+  >
+    Image unavailable
+  </text>
+</svg>

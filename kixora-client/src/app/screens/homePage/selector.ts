@@ -12,8 +12,3 @@ export const retrieveNewArrivals = createSelector(
   selectHomePage,
   (homePage) => homePage.newArrivals
 );
-
-export const retrieveTopUsers = createSelector(
-  selectHomePage,
-  (homePage) => homePage.topUsers
-);

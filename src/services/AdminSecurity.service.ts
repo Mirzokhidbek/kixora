@@ -8,12 +8,13 @@ import Errors, { HTTPCode, Message } from "../libs/Errors";
 import { shapeIntoMongooseObjectId } from "../libs/config";
 import { decryptSecret, encryptSecret } from "../libs/crypto";
 import { cache } from "../libs/cache";
+import { BCRYPT_ROUNDS, isDuplicateKeyError } from "../libs/mongo";
+import { memberStatusKey } from "../middlewares/auth";
 
 // accept the previous/next 30-second code too (phone clocks drift)
 authenticator.options = { window: 1 };
 
 const ISSUER = "KIXORA Admin";
-const BCRYPT_ROUNDS = 10;
 
 type AdminRow = Pick<Member, "_id" | "memberNick" | "memberPhone" | "memberStatus" | "createdAt"> & { adminTotpEnabled?: boolean };
 
@@ -88,8 +89,8 @@ class AdminSecurityService {
         memberStatus: MemberStatus.ACTIVE,
       });
       return { _id: String(admin._id), memberNick: admin.memberNick };
-    } catch (err: any) {
-      if (err?.code === 11000) throw new Errors(HTTPCode.CONFLICT, Message.USED_NICK_PHONE);
+    } catch (err: unknown) {
+      if (isDuplicateKeyError(err)) throw new Errors(HTTPCode.CONFLICT, Message.USED_NICK_PHONE);
       throw err;
     }
   }
@@ -107,7 +108,7 @@ class AdminSecurityService {
       .updateOne({ _id: shapeIntoMongooseObjectId(targetId), memberType: MemberType.RESTAURANT }, { $set: { memberStatus: status } })
       .exec();
     if (!res.matchedCount) throw new Errors(HTTPCode.NOT_FOUND, Message.NO_DATA_FOUND);
-    await cache.del(`member:status:${targetId}`); // takes effect on their next request
+    await cache.del(memberStatusKey(targetId)); // takes effect on their next request
   }
 }
 

@@ -1,7 +1,5 @@
 node_modules/
-burak-react/node_modules/
 dist/
-burak-react/dist/
 .env
 .DS_Store
 *.log
@@ -12,3 +10,15 @@ uploads/
 # Claude Code
 CLAUDE.md
 .claude/
+
+# Python / AI agent
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# Runtime data: ChromaDB index, LangGraph checkpoints, analytics (rebuilt by `python -m rag.ingest`)
+ai-agent/data/
+
+# Playwright
+test-results/
+playwright-report/

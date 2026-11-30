@@ -55,11 +55,11 @@ export function BasketDrawer({
         paper: {
           sx: {
             width: { xs: "100%", sm: 420 },
-            bgcolor: "#ffffff",
-            color: "#111827",
+            bgcolor: "#F3F2EE",
+            color: "#141413",
             display: "flex",
             flexDirection: "column",
-            boxShadow: "-10px 0 30px rgba(0, 0, 0, 0.08)",
+            boxShadow: "-12px 0 36px rgba(20, 20, 19, 0.12)",
           },
         },
       }}
@@ -69,40 +69,42 @@ export function BasketDrawer({
         sx={{
           p: 2.5,
           px: 3,
+          bgcolor: "#FFFFFF",
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          borderBottom: "1px solid #e5e7eb",
+          borderBottom: "1px solid rgba(20, 20, 19, 0.08)",
         }}
       >
         <Box sx={{ display: "flex", alignItems: "center", gap: 1.2 }}>
-          <ShoppingBagOutlinedIcon sx={{ color: "#000000" }} />
-          <Typography variant="h6" sx={{ fontWeight: 800, fontSize: "1.1rem" }}>
+          <ShoppingBagOutlinedIcon sx={{ color: "#141413" }} />
+          <Typography variant="h6" sx={{ fontWeight: 700, fontSize: "1.1rem", fontFamily: '"Outfit", sans-serif' }}>
             Your Bag ({cartItems.length})
           </Typography>
         </Box>
-        <IconButton onClick={onClose} sx={{ color: "#6b7280", "&:hover": { color: "#000000" } }}>
+        <IconButton onClick={onClose} sx={{ color: "#6F6D66", "&:hover": { color: "#141413", bgcolor: "#F3F2EE" } }}>
           <CloseIcon fontSize="small" />
         </IconButton>
       </Box>
 
       {/* Free Shipping Progress Indicator */}
       {cartItems.length > 0 && (
-        <Box sx={{ px: 3, py: 1.5, bgcolor: "#f9fafb", borderBottom: "1px solid #e5e7eb" }}>
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.5 }}>
-            <LocalShippingOutlinedIcon sx={{ fontSize: 18, color: isFreeShipping ? "#10b981" : "#000000" }} />
-            <Typography variant="caption" sx={{ fontWeight: 700, color: "#374151" }}>
+        <Box sx={{ px: 3, py: 1.6, bgcolor: "#FFFFFF", borderBottom: "1px solid rgba(20, 20, 19, 0.07)" }}>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.7 }}>
+            <LocalShippingOutlinedIcon sx={{ fontSize: 18, color: isFreeShipping ? "#15803D" : "#F0522A" }} />
+            <Typography variant="caption" sx={{ fontWeight: 700, color: "#141413" }}>
               {isFreeShipping
                 ? "You've unlocked FREE Express Shipping!"
                 : `Add $${(freeShippingThreshold - subtotal).toFixed(2)} more to qualify for Free Shipping`}
             </Typography>
           </Box>
           <Box
+            className="kx-hatched-track"
             sx={{
               width: "100%",
-              height: 4,
-              bgcolor: "#e5e7eb",
-              borderRadius: 2,
+              height: 6,
+              bgcolor: "#ECEAE3",
+              borderRadius: "9999px",
               overflow: "hidden",
             }}
           >
@@ -110,8 +112,9 @@ export function BasketDrawer({
               sx={{
                 width: `${Math.min(100, (subtotal / freeShippingThreshold) * 100)}%`,
                 height: "100%",
-                bgcolor: isFreeShipping ? "#10b981" : "#000000",
-                transition: "width 0.3s ease",
+                bgcolor: isFreeShipping ? "#15803D" : "#141413",
+                borderRadius: "9999px",
+                transition: "width 0.35s ease",
               }}
             />
           </Box>
@@ -119,7 +122,7 @@ export function BasketDrawer({
       )}
 
       {/* Cart Items List */}
-      <Box sx={{ flexGrow: 1, overflowY: "auto", p: 3 }}>
+      <Box sx={{ flexGrow: 1, overflowY: "auto", p: 2.5 }}>
         {cartItems.length === 0 ? (
           <Box sx={{ textAlign: "center", py: 10 }}>
             <Box
@@ -127,7 +130,8 @@ export function BasketDrawer({
                 width: 72,
                 height: 72,
                 borderRadius: "50%",
-                bgcolor: "#f3f4f6",
+                bgcolor: "#FFFFFF",
+                border: "1px solid rgba(20, 20, 19, 0.08)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -135,41 +139,41 @@ export function BasketDrawer({
                 mb: 2,
               }}
             >
-              <ShoppingBagOutlinedIcon sx={{ fontSize: 36, color: "#9ca3af" }} />
+              <ShoppingBagOutlinedIcon sx={{ fontSize: 32, color: "#6F6D66" }} />
             </Box>
-            <Typography variant="h6" sx={{ fontWeight: 800, mb: 1, color: "#111827" }}>
+            <Typography variant="h6" sx={{ fontWeight: 700, mb: 1, color: "#141413" }}>
               Your bag is empty
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 240, mx: "auto" }}>
+            <Typography variant="body2" sx={{ color: "#6F6D66", maxWidth: 240, mx: "auto" }}>
               Discover our latest sneaker drops and add your favorite pairs.
             </Typography>
           </Box>
         ) : (
-          <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
             {cartItems.map((item) => (
               <Box
-                key={item._id}
+                key={item.cartItemId || item._id}
                 sx={{
                   display: "flex",
                   gap: 2,
-                  bgcolor: "#ffffff",
-                  p: 2,
-                  borderRadius: 3,
-                  border: "1px solid #e5e7eb",
+                  bgcolor: "#FFFFFF",
+                  p: 1.8,
+                  borderRadius: "18px",
+                  border: "1px solid rgba(20, 20, 19, 0.08)",
                   transition: "box-shadow 0.2s",
-                  "&:hover": { boxShadow: "0 4px 12px rgba(0,0,0,0.04)" },
+                  "&:hover": { boxShadow: "0 6px 16px rgba(20, 20, 19, 0.05)" },
                 }}
               >
                 <Avatar
-                  src={getImageUrl(item.image)}
+                  src={getImageUrl(item.image, 480)}
                   variant="rounded"
                   sx={{
-                    width: 72,
-                    height: 72,
-                    borderRadius: 2.5,
-                    bgcolor: "#f3f4f6",
-                    border: "1px solid #e5e7eb",
-                    "& img": { objectFit: "contain", p: 0.5 },
+                    width: 74,
+                    height: 74,
+                    borderRadius: "12px",
+                    bgcolor: "#ECEAE3",
+                    border: "1px solid rgba(20, 20, 19, 0.06)",
+                    "& img": { objectFit: "contain", p: 0.6 },
                   }}
                 />
 
@@ -250,6 +254,7 @@ export function BasketDrawer({
                               productName: item.name,
                               productPrice: item.price,
                               productImages: [item.image],
+                              productLeftCount: item.maxQuantity ?? 99,
                             } as any,
                             1,
                             item.size,
@@ -285,22 +290,21 @@ export function BasketDrawer({
 
       {/* Footer & Checkout */}
       {cartItems.length > 0 && (
-        <Box sx={{ p: 3, borderTop: "1px solid #e5e7eb", bgcolor: "#f9fafb" }}>
+        <Box sx={{ p: 3, borderTop: "1px solid rgba(20, 20, 19, 0.08)", bgcolor: "#FFFFFF" }}>
           <Box sx={{ display: "flex", justifyContent: "space-between", mb: 1 }}>
-            <Typography variant="body2" sx={{ color: "#6b7280" }}>
+            <Typography variant="body2" sx={{ color: "#6F6D66" }}>
               Subtotal:
             </Typography>
-            <Typography variant="body2" sx={{ fontWeight: 700, color: "#111827" }}>
+            <Typography variant="body2" sx={{ fontWeight: 700, color: "#141413" }}>
               ${subtotal.toFixed(2)}
             </Typography>
           </Box>
 
-
           <Box sx={{ display: "flex", justifyContent: "space-between", mb: 1.5 }}>
-            <Typography variant="body2" sx={{ color: "#6b7280" }}>
+            <Typography variant="body2" sx={{ color: "#6F6D66" }}>
               Shipping:
             </Typography>
-            <Typography variant="body2" sx={{ fontWeight: 700, color: isFreeShipping ? "#10b981" : "#111827" }}>
+            <Typography variant="body2" sx={{ fontWeight: 700, color: isFreeShipping ? "#15803D" : "#141413" }}>
               {isFreeShipping ? "FREE" : `$${shippingFee.toFixed(2)}`}
             </Typography>
           </Box>
@@ -308,10 +312,10 @@ export function BasketDrawer({
           <Divider sx={{ my: 1.5 }} />
 
           <Box sx={{ display: "flex", justifyContent: "space-between", mb: 2.5 }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 800, color: "#111827" }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 800, color: "#141413" }}>
               Total:
             </Typography>
-            <Typography variant="h6" sx={{ fontWeight: 900, color: "#000000" }}>
+            <Typography variant="h6" sx={{ fontWeight: 800, color: "#141413" }}>
               ${grandTotal.toFixed(2)}
             </Typography>
           </Box>
@@ -324,16 +328,16 @@ export function BasketDrawer({
             onClick={onCheckout}
             sx={{
               py: 1.5,
-              borderRadius: 9999,
-              fontWeight: 800,
+              borderRadius: "9999px",
+              fontWeight: 700,
               fontSize: "0.95rem",
-              bgcolor: "#000000",
-              color: "#ffffff",
+              bgcolor: "#141413",
+              color: "#FFFFFF",
               textTransform: "none",
               boxShadow: "none",
               "&:hover": {
-                bgcolor: "#262626",
-                boxShadow: "0 6px 20px rgba(0, 0, 0, 0.15)",
+                bgcolor: "#292926",
+                boxShadow: "0 6px 20px rgba(20, 20, 19, 0.16)",
               },
             }}
           >

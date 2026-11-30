@@ -60,7 +60,9 @@
                 <td>
                   <div class="d-flex align-items-center gap-2.5">
                     <% if (user.memberImage) { %>
-                      <img src="/<%= user.memberImage.replace('public/', '') %>" alt="<%= user.memberNick %>" class="rounded-circle" style="width: 34px; height: 34px; object-fit: cover;">
+                      <% const avatarRaw = String(user.memberImage || ''); %>
+                      <% const avatarSrc = /^https?:\/\//i.test(avatarRaw) ? avatarRaw : '/' + avatarRaw.replace(/\\/g, '/').replace(/^public\//, '').replace(/^\/+/, ''); %>
+                      <img src="<%= avatarSrc %>" referrerpolicy="no-referrer" alt="<%= user.memberNick %>" class="rounded-circle" style="width: 34px; height: 34px; object-fit: cover;">
                     <% } else { %>
                       <div class="rounded-circle bg-dark text-white fw-bold d-flex align-items-center justify-content-center" style="width: 34px; height: 34px; font-size: 0.85rem;">
                         <%= user.memberNick ? user.memberNick.charAt(0).toUpperCase() : 'U' %>

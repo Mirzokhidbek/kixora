@@ -1,13 +1,24 @@
-import { Box, Typography, Card, CardContent, Avatar, Chip, Button, Stack, Divider } from "@mui/material";
+import { Box, Typography, Card, CardContent, Chip, Button, Divider } from "@mui/material";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
 import VerifiedOutlinedIcon from "@mui/icons-material/VerifiedOutlined";
 import { useSelector } from "react-redux";
 
 import { retrieveFinishedOrders } from "./selector";
-import { getImageUrl } from "../../../lib/config";
-import type { Order, OrderItem } from "../../../lib/types/order";
+import type { Order } from "../../../lib/types/order";
 import { pointsForTotal } from "../../../lib/loyalty";
+import { OrderStatus } from "../../../lib/enums/common.enum";
+import { orderNumber, orderStatusMeta, statusReachedAt } from "../../../lib/orderStatus";
+import { PromoLine } from "./PromoLine";
+import { ReturnAction } from "./ReturnAction";
+import { OrderItemRows } from "./OrderItemRows";
+
+/** Header colours per final status */
+const HEADER_BG: Record<string, string> = {
+  [OrderStatus.DELIVERED]: "#064e3b",
+  [OrderStatus.CANCELLED]: "#3f3f46",
+  [OrderStatus.RETURNED]: "#334155",
+};
 
 export function FinishedOrders() {
   const finishedOrders = useSelector(retrieveFinishedOrders);
@@ -30,10 +41,10 @@ export function FinishedOrders() {
           <CheckCircleIcon sx={{ fontSize: 36, color: "#10b981" }} />
         </Box>
         <Typography variant="h6" sx={{ fontWeight: 800, mb: 0.8, fontSize: "1.1rem" }}>
-          No Completed Orders Yet
+          No Past Orders Yet
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          Delivered footwear shipments and official electronic invoices will appear here.
+          Delivered, cancelled and returned orders will appear here.
         </Typography>
       </Box>
     );
@@ -41,7 +52,11 @@ export function FinishedOrders() {
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 3.5 }}>
-      {finishedOrders.map((order: Order) => (
+      {finishedOrders.map((order: Order) => {
+        const meta = orderStatusMeta(order.orderStatus);
+        const delivered = order.orderStatus === OrderStatus.DELIVERED;
+        const endedAt = statusReachedAt(order, order.orderStatus) || order.updatedAt;
+        return (
         <Card
           key={order._id}
           sx={{
@@ -53,7 +68,7 @@ export function FinishedOrders() {
         >
           <Box
             sx={{
-              bgcolor: "#064e3b",
+              bgcolor: HEADER_BG[order.orderStatus] || "#3f3f46",
               color: "#ffffff",
               px: 3.5,
               py: 2,
@@ -65,63 +80,25 @@ export function FinishedOrders() {
             }}
           >
             <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-              <VerifiedOutlinedIcon sx={{ color: "#34d399", fontSize: 22 }} />
-              <Typography variant="subtitle1" sx={{ fontWeight: 800, fontSize: "0.95rem" }}>
-                Delivered Order #{order._id?.slice(-6)?.toUpperCase()}
-              </Typography>
+              <VerifiedOutlinedIcon sx={{ color: delivered ? "#34d399" : "#a1a1aa", fontSize: 22 }} />
+              <Box>
+                <Typography variant="subtitle1" sx={{ fontWeight: 800, fontSize: "0.95rem" }}>
+                  Order {orderNumber(order)}
+                </Typography>
+                <Typography variant="caption" sx={{ color: "#d4d4d8", display: "block" }}>
+                  {meta.label} {new Date(endedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                </Typography>
+              </Box>
             </Box>
             <Chip
-              label="DELIVERED & VERIFIED"
+              label={meta.label.toUpperCase()}
               size="small"
-              sx={{ bgcolor: "#34d399", color: "#064e3b", fontWeight: 800, fontSize: "0.72rem" }}
+              sx={{ bgcolor: meta.bg, color: meta.color, fontWeight: 800, fontSize: "0.72rem" }}
             />
           </Box>
 
           <CardContent sx={{ p: 3.5 }}>
-            <Stack spacing={1.5} sx={{ mb: 2.5 }}>
-              {order.orderItems?.map((item: OrderItem, idx: number) => {
-                const product = order.productData?.[idx];
-                return (
-                  <Box
-                    key={item._id || idx}
-                    sx={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      bgcolor: "#f9fafb",
-                      p: 1.8,
-                      borderRadius: "12px",
-                      border: "1px solid #f3f4f6",
-                    }}
-                  >
-                    <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-                      <Avatar
-                        src={getImageUrl(product?.productImages?.[0])}
-                        variant="rounded"
-                        sx={{
-                          width: 52,
-                          height: 52,
-                          borderRadius: "10px",
-                          border: "1px solid #e5e7eb",
-                          bgcolor: "#ffffff",
-                        }}
-                      />
-                      <div>
-                        <Typography variant="body2" sx={{ fontWeight: 800, color: "#111827" }}>
-                          {product?.productName || "KIXORA Signature Footwear"}
-                        </Typography>
-                        <Typography variant="caption" sx={{ color: "#6b7280" }}>
-                          Qty: {item.itemQuantity}x{item.itemSize ? <> &bull; EU {item.itemSize}</> : null} &bull; Delivered
-                        </Typography>
-                      </div>
-                    </Box>
-                    <Typography variant="subtitle2" sx={{ fontWeight: 900, color: "#111827" }}>
-                      ${((item.itemPrice || 0) * (item.itemQuantity || 1)).toFixed(2)}
-                    </Typography>
-                  </Box>
-                );
-              })}
-            </Stack>
+            <OrderItemRows order={order} fallbackName="KIXORA Signature Footwear" />
 
             <Divider sx={{ my: 2 }} />
 
@@ -135,13 +112,21 @@ export function FinishedOrders() {
               }}
             >
               <Typography variant="body2" sx={{ color: "#64748b", fontWeight: 600, fontSize: "0.84rem" }}>
-                Delivered &bull; +{pointsForTotal(order.orderTotal)} loyalty points earned
+                {delivered
+                  ? <>Delivered &bull; +{pointsForTotal(order.orderTotal)} loyalty points earned</>
+                  : order.orderStatus === OrderStatus.RETURNED
+                    ? "Returned · refund issued"
+                    : "Cancelled · any payment is refunded"}
               </Typography>
 
               <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-                <Typography variant="h6" sx={{ fontWeight: 900, color: "#111827" }}>
-                  Total: ${order.orderTotal?.toFixed(2)}
-                </Typography>
+                <Box sx={{ textAlign: "right" }}>
+                  <Typography variant="h6" sx={{ fontWeight: 900, color: "#111827" }}>
+                    Total: ${order.orderTotal?.toFixed(2)}
+                  </Typography>
+                  {order.couponCode && <PromoLine order={order} />}
+                </Box>
+                <ReturnAction order={order} />
                 <Button
                   variant="outlined"
                   size="small"
@@ -161,7 +146,8 @@ export function FinishedOrders() {
             </Box>
           </CardContent>
         </Card>
-      ))}
+        );
+      })}
     </Box>
   );
 }

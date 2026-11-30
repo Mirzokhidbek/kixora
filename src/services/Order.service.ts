@@ -1,35 +1,71 @@
-import OrderModel from "../models/Order.model";
-import OrderItemModel from "../models/OrderItem.model";
-import MemberModel from "../models/Member.model";
-import ProductModel from "../models/Product.model";
-import PaymentModel from "../models/Payment.model";
 import crypto from "crypto";
-import { PaymentMethod, PaymentStatus } from "../libs/enums/payment.enum";
-import { AuthPayload } from "../libs/types/member";
-import { Order, OrderDashboardMetrics, OrderItem } from "../libs/types/order";
-import { Product } from "../libs/types/product";
-import { shapeIntoMongooseObjectId } from "../libs/config";
+import { z } from "zod";
+import { env, shapeIntoMongooseObjectId } from "../libs/config";
+import { CouponLine, describeCoupon } from "../libs/couponRules";
 import Errors, { HTTPCode, Message } from "../libs/Errors";
 import { OrderStatus } from "../libs/enums/order.enum";
+import { PaymentMethod, PaymentStatus } from "../libs/enums/payment.enum";
 import { ProductStatus } from "../libs/enums/product.enum";
+import { logger } from "../libs/logger";
+import { isDuplicateKeyError } from "../libs/mongo";
 import {
   OrderActor,
+  ORDER_STATUS_GROUPS,
+  REVENUE_STATUSES,
   allowedSourceStatuses,
   calculateTotals,
   mergeOrderLines,
-  mergeOrderLinesBySize,
   pointsForTotal,
+  requiresShipment,
 } from "../libs/orderRules";
-import { z } from "zod";
-import { orderCreateSchema, orderInquirySchema, orderUpdateSchema } from "../libs/validation";
-import { logger } from "../libs/logger";
+import { AuthPayload } from "../libs/types/member";
+import { Order, OrderDashboardMetrics, OrderItem } from "../libs/types/order";
+import { Product } from "../libs/types/product";
+import {
+  adminOrderUpdateSchema,
+  couponPreviewSchema,
+  orderCreateSchema,
+  orderInquirySchema,
+  orderUpdateSchema,
+} from "../libs/validation";
+import MemberModel from "../models/Member.model";
+import OrderItemModel from "../models/OrderItem.model";
+import OrderModel from "../models/Order.model";
+import PaymentModel from "../models/Payment.model";
+import ProductModel from "../models/Product.model";
+import { orderDetailLookupStages } from "../repositories/Order.repository";
+import { couponService } from "./Coupon.service";
+import { notificationService } from "./Notification.service";
+import {
+  resolveAndMergeOrderLines,
+  reserveOrderStock,
+  restoreOrderStock,
+  type StockLine,
+} from "./OrderInventory.service";
 
 type OrderCreate = z.infer<typeof orderCreateSchema>;
-type StockLine = { productId: string | unknown; itemQuantity: number; itemSize?: number };
 type OrderInquiry = z.infer<typeof orderInquirySchema>;
 type OrderUpdate = z.infer<typeof orderUpdateSchema>;
+type AdminOrderUpdate = z.infer<typeof adminOrderUpdateSchema>;
+type CouponPreview = z.infer<typeof couponPreviewSchema>;
+type TransitionExtras = { shipment?: AdminOrderUpdate["shipment"]; note?: string };
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function couponLinesFor(
+  lines: { productId: string; itemQuantity: number }[],
+  productById: Map<string, Product>
+): CouponLine[] {
+  return lines.map((l) => {
+    const p = productById.get(l.productId)!;
+    return {
+      price: p.productPrice,
+      quantity: l.itemQuantity,
+      collection: p.productCollection,
+      onSale: Boolean(p.productCompareAtPrice && p.productCompareAtPrice > p.productPrice),
+    };
+  });
+}
 
 class OrderService {
   private readonly orderModel = OrderModel;
@@ -38,58 +74,68 @@ class OrderService {
   private readonly productModel = ProductModel;
   private readonly paymentModel = PaymentModel;
 
-  /**
-   * SPA: Create order.
-   * Prices come from the database (never from the client) and stock is reserved
-   * with conditional atomic decrements. If any step fails, completed steps are
-   * compensated so no partial order or lost stock remains.
-   */
-  public async createOrder(member: AuthPayload, input: OrderCreate): Promise<Order> {
-    const memberId = shapeIntoMongooseObjectId(member._id);
-    const lines = mergeOrderLines(input.items); // per product: stock & price
-    const itemLines = mergeOrderLinesBySize(input.items); // per product+size: what to ship
-
+  private async loadBuyableProductMap(productIds: string[]): Promise<Map<string, Product>> {
+    const uniqueIds = [...new Set(productIds)];
     const products = await this.productModel
       .find({
-        _id: { $in: lines.map((l) => shapeIntoMongooseObjectId(l.productId)) },
+        _id: { $in: uniqueIds.map((id) => shapeIntoMongooseObjectId(id)) },
         productStatus: ProductStatus.PROCESS,
       })
       .lean<Product[]>()
       .exec();
-    const productById = new Map(products.map((p) => [String(p._id), p]));
-    if (productById.size !== lines.length) {
+    const map = new Map(products.map((p) => [String(p._id), p]));
+    if (map.size !== uniqueIds.length) {
       throw new Errors(HTTPCode.BAD_REQUEST, Message.OUT_OF_STOCK);
     }
-    // A chosen size must be one the product is offered in; products with per-size
-    // stock require a size, because each size is counted separately.
-    for (const l of itemLines) {
-      const product = productById.get(l.productId)!;
-      const sizes = product.productSizes || [];
-      if (l.itemSize !== undefined && sizes.length && !sizes.includes(l.itemSize)) {
-        throw new Errors(HTTPCode.BAD_REQUEST, Message.INVALID_SIZE);
-      }
-      if (product.productSizeStock?.length && l.itemSize === undefined) {
-        throw new Errors(HTTPCode.BAD_REQUEST, Message.INVALID_SIZE);
-      }
-    }
+    return map;
+  }
+
+  /**
+   * SPA: Create order.
+   * Prices come from the DB and stock is reserved via atomic conditional decrements.
+   * Any failure compensates completed stock/coupon/order writes cleanly.
+   */
+  public async createOrder(member: AuthPayload, input: OrderCreate): Promise<Order> {
+    const memberId = shapeIntoMongooseObjectId(member._id);
+    const lines = mergeOrderLines(input.items);
+    const productById = await this.loadBuyableProductMap(lines.map((l) => l.productId));
+    const itemLines = resolveAndMergeOrderLines(input.items, productById);
+
+    const promo = input.couponCode
+      ? await couponService.check(input.couponCode, member._id, couponLinesFor(itemLines, productById))
+      : null;
 
     const reserved: StockLine[] = [];
     let orderId: unknown = null;
+    let couponReserved = false;
     try {
       for (const line of itemLines) {
-        const sizeTracked = Boolean(productById.get(line.productId)!.productSizeStock?.length);
-        const ok = await this.reserveStock(line, sizeTracked);
+        const ok = await reserveOrderStock(line);
         if (!ok) throw new Errors(HTTPCode.BAD_REQUEST, Message.OUT_OF_STOCK);
-        reserved.push({ productId: line.productId, itemQuantity: line.itemQuantity, itemSize: sizeTracked ? line.itemSize : undefined });
+        reserved.push({
+          productId: line.productId,
+          itemQuantity: line.itemQuantity,
+          itemSize: line.mode === "total" ? undefined : line.itemSize,
+          itemColor: line.mode === "variant" ? line.itemColor : undefined,
+        });
+      }
+
+      if (promo) {
+        couponReserved = await couponService.reserveUse(promo.coupon._id);
+        if (!couponReserved) throw new Errors(HTTPCode.BAD_REQUEST, "This promo code has been fully used.");
       }
 
       const totals = calculateTotals(
-        lines.map((l) => ({ price: productById.get(l.productId)!.productPrice, quantity: l.itemQuantity }))
+        lines.map((l) => ({ price: productById.get(l.productId)!.productPrice, quantity: l.itemQuantity })),
+        { discount: promo?.discount, freeDelivery: promo?.freeDelivery }
       );
 
       const newOrder = await this.orderModel.create({
         orderTotal: totals.total,
         orderDelivery: totals.delivery,
+        orderSubtotal: totals.subtotal,
+        orderDiscount: totals.discount,
+        couponCode: promo ? promo.coupon.code : null,
         memberId,
         orderRecipient: input.shipping.recipient,
         orderPhone: input.shipping.phone,
@@ -102,15 +148,30 @@ class OrderService {
         itemLines.map((l) => ({
           itemQuantity: l.itemQuantity,
           itemSize: l.itemSize,
+          itemColor: l.itemSku ? l.itemColor : undefined,
+          itemSku: l.itemSku,
           itemPrice: productById.get(l.productId)!.productPrice,
           orderId: newOrder._id,
           productId: shapeIntoMongooseObjectId(l.productId),
         }))
       );
 
-      return newOrder.toObject() as Order;
+      if (promo) {
+        await couponService.recordRedemption(
+          promo.coupon._id,
+          memberId,
+          newOrder._id,
+          totals.discount,
+          promo.coupon.perMemberLimit
+        );
+      }
+
+      const created = newOrder.toObject() as Order;
+      void notificationService.orderStatusChanged(created);
+      return created;
     } catch (err) {
-      await this.restoreStock(reserved);
+      await restoreOrderStock(reserved);
+      if (couponReserved && promo) await couponService.unreserveUse(promo.coupon._id);
       if (orderId) {
         await this.orderItemModel.deleteMany({ orderId }).exec().catch(() => undefined);
         await this.orderModel.deleteOne({ _id: orderId }).exec().catch(() => undefined);
@@ -120,127 +181,110 @@ class OrderService {
   }
 
   /**
-   * Atomically takes stock for one order line. Size-tracked products decrement the
-   * matching size AND the total in one update, so neither can go negative.
+   * SPA: Checks a promo code against the bag and returns simulated totals.
+   * Rejects unavailable/paused items consistently with createOrder().
    */
-  private async reserveStock(line: { productId: string; itemQuantity: number; itemSize?: number }, sizeTracked: boolean) {
-    const _id = shapeIntoMongooseObjectId(line.productId);
-    const res = sizeTracked
-      ? await this.productModel
-          .updateOne(
-            {
-              _id,
-              productStatus: ProductStatus.PROCESS,
-              productSizeStock: { $elemMatch: { size: line.itemSize, count: { $gte: line.itemQuantity } } },
-            },
-            { $inc: { "productSizeStock.$.count": -line.itemQuantity, productLeftCount: -line.itemQuantity } }
-          )
-          .exec()
-      : await this.productModel
-          .updateOne(
-            { _id, productStatus: ProductStatus.PROCESS, productLeftCount: { $gte: line.itemQuantity } },
-            { $inc: { productLeftCount: -line.itemQuantity } }
-          )
-          .exec();
-    return res.modifiedCount === 1;
-  }
-
-  /** Returns stock to the same size it was taken from (or to the total for untracked products) */
-  private async restoreStock(lines: StockLine[]) {
-    await Promise.all(
-      lines.map(async (l) => {
-        try {
-          if (l.itemSize !== undefined) {
-            const res = await this.productModel
-              .updateOne(
-                { _id: l.productId, "productSizeStock.size": l.itemSize },
-                { $inc: { "productSizeStock.$.count": l.itemQuantity, productLeftCount: l.itemQuantity } }
-              )
-              .exec();
-            if (res.modifiedCount === 1) return;
-          }
-          await this.productModel.updateOne({ _id: l.productId }, { $inc: { productLeftCount: l.itemQuantity } }).exec();
-        } catch (e) {
-          logger.error("Failed to restore stock", { productId: String(l.productId), err: e });
-        }
-      })
+  public async previewCoupon(member: AuthPayload, input: CouponPreview) {
+    const productById = await this.loadBuyableProductMap(input.items.map((i) => i.productId));
+    const itemLines = resolveAndMergeOrderLines(input.items, productById);
+    const promo = await couponService.check(input.code, member._id, couponLinesFor(itemLines, productById));
+    const totals = calculateTotals(
+      itemLines.map((l) => ({ price: productById.get(l.productId)!.productPrice, quantity: l.itemQuantity })),
+      { discount: promo.discount, freeDelivery: promo.freeDelivery }
     );
+    return {
+      code: promo.coupon.code,
+      description: promo.coupon.description || describeCoupon(promo.coupon),
+      freeDelivery: promo.freeDelivery,
+      ...totals,
+    };
   }
 
   /** SPA: Get Authenticated User's Orders **/
   public async getMyOrders(member: AuthPayload, inquiry: OrderInquiry): Promise<Order[]> {
     return this.orderModel
       .aggregate<Order>([
-        { $match: { memberId: shapeIntoMongooseObjectId(member._id), orderStatus: inquiry.orderStatus } },
+        { $match: { memberId: shapeIntoMongooseObjectId(member._id), orderStatus: { $in: inquiry.orderStatus } } },
         { $sort: { updatedAt: -1 } },
         { $skip: (inquiry.page - 1) * inquiry.limit },
         { $limit: inquiry.limit },
-        {
-          $lookup: { from: "orderitems", localField: "_id", foreignField: "orderId", as: "orderItems" },
-        },
-        {
-          $lookup: {
-            from: "products",
-            localField: "orderItems.productId",
-            foreignField: "_id",
-            as: "productData",
-          },
-        },
+        ...orderDetailLookupStages(),
       ])
       .exec();
   }
 
-  /** SPA: Customer status change (pay / cancel / confirm receipt) **/
+  /** SPA: Customer status change (cancel unpaid / confirm delivery receipt) **/
   public async updateOrder(member: AuthPayload, input: OrderUpdate): Promise<Order> {
     return this.transitionOrder(input.orderId, input.orderStatus, "member", member._id);
   }
 
-  /**
-   * BSSR: Admin status change.
-   * PAUSE → PROCESS means the admin confirmed the payment (cash, transfer, terminal),
-   * so a MANUAL payment is recorded.
-   */
-  public async updateOrderByAdmin(input: OrderUpdate): Promise<Order> {
-    if (input.orderStatus === OrderStatus.PROCESS) {
-      return this.markPaid(input.orderId, PaymentMethod.MANUAL, "admin");
+  /** BSSR: Admin status change **/
+  public async updateOrderByAdmin(input: AdminOrderUpdate): Promise<Order> {
+    if (input.orderStatus === OrderStatus.PAID) {
+      return this.markPaid(input.orderId, PaymentMethod.MANUAL, "admin", undefined, undefined, input.note);
     }
-    return this.transitionOrder(input.orderId, input.orderStatus, "admin");
+    if (requiresShipment(input.orderStatus) && !input.shipment) {
+      throw new Errors(HTTPCode.BAD_REQUEST, Message.SHIPMENT_REQUIRED);
+    }
+    return this.transitionOrder(input.orderId, input.orderStatus, "admin", undefined, {
+      shipment: input.shipment,
+      note: input.note,
+    });
   }
 
   /**
-   * Confirms payment for an unpaid order exactly once: the atomic PAUSE → PROCESS
-   * transition guarantees a single winner, and the unique Payment.orderId index
-   * guarantees a single ledger row.
+   * Confirms payment for an unpaid order once, with compensation if the ledger insert fails
+   * for any non-duplicate reason so the order is never stranded in PAID without a Payment row.
    */
   public async markPaid(
     orderIdRaw: string,
     method: PaymentMethod,
     confirmedBy: "provider" | "admin",
     memberIdRaw?: string,
-    providerTxnId?: string
+    providerTxnId?: string,
+    note?: string
   ): Promise<Order> {
-    const order = await this.transitionOrder(orderIdRaw, OrderStatus.PROCESS, memberIdRaw ? "payment" : "admin", memberIdRaw);
-    await this.paymentModel.create({
-      orderId: order._id,
-      memberId: order.memberId,
-      amount: order.orderTotal,
-      paymentMethod: method,
-      paymentStatus: PaymentStatus.PAID,
-      providerTxnId: providerTxnId || `${method.toLowerCase()}_${crypto.randomBytes(8).toString("hex")}`,
-      confirmedBy,
-    });
+    const order = await this.transitionOrder(
+      orderIdRaw,
+      OrderStatus.PAID,
+      memberIdRaw ? "payment" : "admin",
+      memberIdRaw,
+      { note }
+    );
+    try {
+      await this.paymentModel.create({
+        orderId: order._id,
+        memberId: order.memberId,
+        amount: order.orderTotal,
+        paymentMethod: method,
+        paymentStatus: PaymentStatus.PAID,
+        providerTxnId: providerTxnId || `${method.toLowerCase()}_${crypto.randomBytes(8).toString("hex")}`,
+        confirmedBy,
+      });
+    } catch (err) {
+      if (!isDuplicateKeyError(err)) {
+        await this.orderModel
+          .updateOne(
+            { _id: order._id, orderStatus: OrderStatus.PAID },
+            {
+              $set: { orderStatus: OrderStatus.PENDING_PAYMENT },
+              $push: { statusHistory: { status: OrderStatus.PENDING_PAYMENT, at: new Date(), actor: "system", note: "Payment ledger rollback" } },
+            }
+          )
+          .exec()
+          .catch((revertErr) => logger.error("Failed to rollback PAID order", { orderId: String(order._id), err: revertErr }));
+        throw err;
+      }
+    }
     return order;
   }
 
-  /**
-   * Atomic state machine: the update only matches when the order is currently in
-   * an allowed source status, so side effects (points, stock restore) run exactly once.
-   */
   private async transitionOrder(
     orderIdRaw: string,
     to: OrderStatus,
     actor: OrderActor,
-    memberIdRaw?: string
+    memberIdRaw?: string,
+    extras: TransitionExtras = {}
   ): Promise<Order> {
     const from = allowedSourceStatuses(to, actor);
     if (from.length === 0) throw new Errors(HTTPCode.BAD_REQUEST, Message.INVALID_STATUS_TRANSITION);
@@ -251,32 +295,49 @@ class OrderService {
     };
     if (memberIdRaw) filter.memberId = shapeIntoMongooseObjectId(memberIdRaw);
 
+    const set: Record<string, unknown> = { orderStatus: to };
+    if (to === OrderStatus.SHIPPED && extras.shipment) {
+      set.shipment = { ...extras.shipment, trackingUrl: extras.shipment.trackingUrl || "", shippedAt: new Date() };
+    }
+    const event = { status: to, at: new Date(), actor, note: extras.note || "" };
+
     const result = await this.orderModel
-      .findOneAndUpdate(filter, { $set: { orderStatus: to } }, { new: true })
+      .findOneAndUpdate(filter, { $set: set, $push: { statusHistory: event } }, { new: true })
       .lean<Order>()
       .exec();
     if (!result) throw new Errors(HTTPCode.BAD_REQUEST, Message.INVALID_STATUS_TRANSITION);
 
-    if (to === OrderStatus.FINISH) {
+    if (to === OrderStatus.DELIVERED) {
       await this.memberModel
         .updateOne({ _id: result.memberId }, { $inc: { memberPoints: pointsForTotal(result.orderTotal) } })
         .exec();
-    } else if (to === OrderStatus.DELETE) {
+    } else if (to === OrderStatus.CANCELLED || to === OrderStatus.RETURNED) {
+      if (to === OrderStatus.CANCELLED) await couponService.releaseForOrder(result._id);
       const items = await this.orderItemModel.find({ orderId: result._id }).lean<OrderItem[]>().exec();
-      await this.restoreStock(items.map((i) => ({ productId: i.productId, itemQuantity: i.itemQuantity, itemSize: i.itemSize })));
-      // A cancelled paid order is marked refunded in the ledger (the refund itself is
-      // done by the provider/admin; in test mode no money moved)
+      await restoreOrderStock(
+        items.map((i) => ({ productId: i.productId, itemQuantity: i.itemQuantity, itemSize: i.itemSize, itemColor: i.itemColor }))
+      );
       await this.paymentModel
         .updateOne(
           { orderId: result._id, paymentStatus: PaymentStatus.PAID },
           { $set: { paymentStatus: PaymentStatus.REFUNDED, refundedAt: new Date() } }
         )
         .exec();
+      if (to === OrderStatus.RETURNED) {
+        const points = pointsForTotal(result.orderTotal);
+        await this.memberModel
+          .updateOne({ _id: result.memberId }, [
+            { $set: { memberPoints: { $max: [0, { $subtract: [{ $ifNull: ["$memberPoints", 0] }, points] }] } } },
+          ])
+          .exec();
+      }
     }
+
+    void notificationService.orderStatusChanged(result);
     return result;
   }
 
-  /** BSSR: Paginated orders with customer & product details **/
+  /** BSSR: Paginated orders with customer, payment & product details **/
   public async getAllOrdersByAdmin(page: number, limit: number): Promise<{ orders: Order[]; total: number }> {
     const [orders, total] = await Promise.all([
       this.orderModel
@@ -304,15 +365,7 @@ class OrderService {
             },
           },
           { $unwind: { path: "$paymentData", preserveNullAndEmptyArrays: true } },
-          { $lookup: { from: "orderitems", localField: "_id", foreignField: "orderId", as: "orderItems" } },
-          {
-            $lookup: {
-              from: "products",
-              localField: "orderItems.productId",
-              foreignField: "_id",
-              as: "productData",
-            },
-          },
+          ...orderDetailLookupStages({ _id: 1, status: 1, reason: 1 }),
         ])
         .exec(),
       this.orderModel.countDocuments().exec(),
@@ -320,7 +373,7 @@ class OrderService {
     return { orders, total };
   }
 
-  /** BSSR: Dashboard metrics computed inside MongoDB (no full collection load) **/
+  /** BSSR: Dashboard metrics computed inside MongoDB **/
   public async getAdminDashboardMetrics(): Promise<OrderDashboardMetrics> {
     const now = new Date();
     const start = new Date(now.getFullYear(), now.getMonth() - 5, 1);
@@ -333,7 +386,7 @@ class OrderService {
         .exec(),
       this.orderModel
         .aggregate<{ _id: { y: number; m: number }; revenue: number }>([
-          { $match: { createdAt: { $gte: start }, orderStatus: { $ne: OrderStatus.DELETE } } },
+          { $match: { createdAt: { $gte: start }, orderStatus: { $in: REVENUE_STATUSES } } },
           {
             $group: {
               _id: { y: { $year: "$createdAt" }, m: { $month: "$createdAt" } },
@@ -344,17 +397,16 @@ class OrderService {
         .exec(),
     ]);
 
-    const byStatus = (s: OrderStatus) => statusAgg.find((r) => r._id === s);
-    const pendingOrders = byStatus(OrderStatus.PAUSE)?.count || 0;
-    const processOrders = byStatus(OrderStatus.PROCESS)?.count || 0;
-    const finishOrders = byStatus(OrderStatus.FINISH)?.count || 0;
+    const countOf = (statuses: readonly OrderStatus[]) =>
+      statusAgg.filter((r) => statuses.includes(r._id)).reduce((acc, r) => acc + r.count, 0);
+    const pendingOrders = countOf(ORDER_STATUS_GROUPS.pending);
+    const processOrders = countOf(ORDER_STATUS_GROUPS.active);
+    const finishOrders = countOf([OrderStatus.DELIVERED]);
     const totalOrders = statusAgg.reduce((acc, r) => acc + r.count, 0);
-    // Revenue counts orders that were not cancelled
     const totalRevenue = statusAgg
-      .filter((r) => r._id !== OrderStatus.DELETE)
+      .filter((r) => REVENUE_STATUSES.includes(r._id))
       .reduce((acc, r) => acc + r.revenue, 0);
 
-    // Year-aware buckets for the last 6 months
     const months: string[] = [];
     const revenues: number[] = [];
     for (let i = 5; i >= 0; i--) {

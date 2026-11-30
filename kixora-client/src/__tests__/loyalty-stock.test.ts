@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pointsForTotal, tierFor } from "../lib/loyalty";
-import { availableFor } from "../lib/stock";
+import { availableFor, firstAvailableSize } from "../lib/stock";
 
 describe("loyalty", () => {
   it("1 point per $10 (same rule as the server)", () => {
@@ -24,5 +24,26 @@ describe("availableFor", () => {
   it("falls back to the product total otherwise", () => {
     expect(availableFor({ productLeftCount: 5 }, 42)).toBe(5);
     expect(availableFor({ productLeftCount: -1 }, 42)).toBe(0);
+  });
+});
+
+describe("firstAvailableSize", () => {
+  it("picks the first EU size that has stock > 0 instead of a sold-out leading size", () => {
+    const p = {
+      productLeftCount: 4,
+      productSizes: [38, 39, 40, 41],
+      productSizeStock: [
+        { size: 38, count: 0 },
+        { size: 39, count: 0 },
+        { size: 40, count: 2 },
+        { size: 41, count: 2 },
+      ],
+    };
+    expect(firstAvailableSize(p)).toBe(40);
+  });
+
+  it("falls back cleanly to productSizes[0] or 42 when per-size stock is absent", () => {
+    expect(firstAvailableSize({ productLeftCount: 3, productSizes: [39, 41] })).toBe(39);
+    expect(firstAvailableSize({ productLeftCount: 3 })).toBe(42);
   });
 });

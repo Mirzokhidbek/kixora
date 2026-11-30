@@ -8,6 +8,8 @@ export interface OrderItem {
   itemQuantity: number;
   itemPrice: number;
   itemSize?: number;
+  itemColor?: string;
+  itemSku?: string;
   orderId: Types.ObjectId;
   productId: Types.ObjectId;
   createdAt: Date;
@@ -18,12 +20,17 @@ export interface Order {
   _id: Types.ObjectId;
   orderTotal: number;
   orderDelivery: number;
+  orderSubtotal?: number;
+  orderDiscount?: number;
+  couponCode?: string | null;
   orderStatus: OrderStatus;
   memberId: Types.ObjectId;
   orderRecipient?: string;
   orderPhone?: string;
   orderAddress?: string;
   orderNote?: string;
+  statusHistory?: OrderStatusEvent[];
+  shipment?: OrderShipment;
   createdAt: Date;
   updatedAt: Date;
   /** from MongoDB Aggregation Lookup **/
@@ -31,6 +38,20 @@ export interface Order {
   orderItems?: OrderItem[];
   productData?: Product[];
   memberData?: Member;
+}
+
+export interface OrderStatusEvent {
+  status: OrderStatus;
+  at: Date;
+  actor: "member" | "admin" | "payment" | "system";
+  note?: string;
+}
+
+export interface OrderShipment {
+  carrier: string;
+  trackingNumber: string;
+  trackingUrl?: string;
+  shippedAt?: Date;
 }
 
 export interface OrderItemInput {
@@ -43,7 +64,7 @@ export interface OrderItemInput {
 export interface OrderInquiry {
   page: number;
   limit: number;
-  orderStatus: OrderStatus;
+  orderStatus: OrderStatus[];
 }
 
 export interface OrderUpdateInput {

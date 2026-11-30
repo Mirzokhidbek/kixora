@@ -39,7 +39,7 @@ export const env = {
   mongoUrl:
     process.env.MONGO_URL ||
     process.env.MONGO_DEV ||
-    "mongodb://127.0.0.1:27017/burak",
+    "mongodb://127.0.0.1:27017/kixora",
   jwtSecret: requireSecret("JWT_SECRET", "SECRET_TOKEN"),
   sessionSecret: requireSecret("SESSION_SECRET"),
   allowedOrigins: process.env.ALLOWED_ORIGINS
@@ -69,6 +69,8 @@ export const env = {
   appUrl: (process.env.PUBLIC_APP_URL || (isProduction ? "https://kixora.vercel.app" : "http://localhost:8080")).replace(/\/+$/, ""),
   /** Public URL of this server (admin panel links) */
   publicUrl: (process.env.PUBLIC_SERVER_URL || "http://localhost:" + (Number(process.env.PORT) || 3001)).replace(/\/+$/, ""),
+  aiAgentUrl: (process.env.AI_AGENT_URL || "http://127.0.0.1:8001").replace(/\/+$/, ""),
+  internalApiSecret: requireSecret("INTERNAL_API_SECRET"),
   firebaseProjectId: process.env.FIREBASE_PROJECT_ID || "kixora-99964",
   googleClientId: process.env.GOOGLE_CLIENT_ID || "",
   /**

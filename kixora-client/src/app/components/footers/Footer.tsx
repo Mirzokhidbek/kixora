@@ -8,8 +8,6 @@ import {
   IconButton,
   TextField,
   Button,
-  Snackbar,
-  Alert,
 } from "@mui/material";
 import InstagramIcon from "@mui/icons-material/Instagram";
 import YouTubeIcon from "@mui/icons-material/YouTube";
@@ -18,50 +16,54 @@ import FacebookIcon from "@mui/icons-material/Facebook";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import { useNavigate } from "react-router-dom";
 import SupportService from "../../services/SupportService";
+import { sweetErrorAlert, sweetTopSuccessAlert } from "../../../lib/sweetAlert";
+import { ScrollDepthSection } from "../motion/ScrollDepthSection";
 
 export function Footer() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
-  const [toastOpen, setToastOpen] = useState(false);
-  const [toastMsg, setToastMsg] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  /** Saves the email on the server (previously nothing was stored) */
-  const handleSubscribe = async () => {
+  const handleSubscribe = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (submitting) return;
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
-      setToastMsg("Please enter a valid email address.");
-      setToastOpen(true);
+      void sweetErrorAlert("Please enter a valid email address.");
       return;
     }
+    setSubmitting(true);
     try {
       await new SupportService().subscribe(email.trim());
-      setToastMsg("Subscribed! You will hear about new drops first.");
       setEmail("");
+      void sweetTopSuccessAlert("Subscribed! You will hear about new drops first.", 3200);
     } catch (err: any) {
-      setToastMsg(err?.response?.data?.message || "Subscription failed. Please try again.");
+      void sweetErrorAlert(err?.response?.data?.message || "Subscription failed. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
-    setToastOpen(true);
   };
 
   return (
     <Box
       component="footer"
       sx={{
-        bgcolor: "#000000",
-        color: "#9ca3af",
-        pt: 9,
+        bgcolor: "#141413",
+        color: "#A6A39B",
+        pt: 8.5,
         pb: 5,
         mt: "auto",
-        borderTop: "1px solid #1f2937",
+        borderTop: "1px solid rgba(255, 255, 255, 0.08)",
         position: "relative",
       }}
     >
-      <Container maxWidth="lg">
+      <ScrollDepthSection depth={14} tiltDeg={2.2}>
+        <Container maxWidth="lg">
         {/* Newsletter Section */}
         <Box
           sx={{
-            pb: 7,
-            mb: 7,
-            borderBottom: "1px solid #1f2937",
+            pb: 6.5,
+            mb: 6.5,
+            borderBottom: "1px solid rgba(255, 255, 255, 0.1)",
             display: "flex",
             flexDirection: { xs: "column", md: "row" },
             justifyContent: "space-between",
@@ -70,48 +72,56 @@ export function Footer() {
           }}
         >
           <Box sx={{ maxWidth: 460 }}>
-            <Typography variant="h5" sx={{ fontWeight: 900, color: "#ffffff", mb: 0.5, letterSpacing: "-0.02em" }}>
-              Join the KIXORA Club
+            <Typography
+              variant="h5"
+              sx={{ fontFamily: '"Outfit", sans-serif', fontWeight: 700, color: "#FFFFFF", mb: 0.6, letterSpacing: "-0.025em" }}
+            >
+              Join the Kixora Club
             </Typography>
-            <Typography variant="body2" sx={{ color: "#9ca3af" }}>
-              Be the first to hear about new drops, exclusive collaborations, and VIP member events.
+            <Typography variant="body2" sx={{ color: "#A6A39B" }}>
+              Be the first to hear about new drops, limited collaborations, and VIP member events.
             </Typography>
           </Box>
 
-          <Box sx={{ display: "flex", gap: 1, width: { xs: "100%", sm: "auto" } }}>
+          <Box component="form" noValidate onSubmit={handleSubscribe} sx={{ display: "flex", gap: 1, width: { xs: "100%", sm: "auto" } }}>
             <TextField
               size="small"
+              type="email"
               placeholder="Enter your email"
               variant="outlined"
               value={email}
+              disabled={submitting}
               onChange={(e) => setEmail(e.target.value)}
               sx={{
-                bgcolor: "#111827",
-                borderRadius: 9999,
+                bgcolor: "#1E1E1C",
+                borderRadius: "9999px",
                 flex: { xs: 1, sm: "none" },
                 minWidth: { xs: 0, sm: 280 },
                 "& .MuiOutlinedInput-root": {
-                  borderRadius: 9999,
-                  border: "1px solid #374151",
-                  color: "#ffffff",
+                  borderRadius: "9999px",
+                  "& fieldset": { borderColor: "rgba(255,255,255,0.14)" },
+                  "&:hover fieldset": { borderColor: "rgba(255,255,255,0.3)" },
+                  color: "#FFFFFF",
                 },
-                "& input": { color: "#ffffff", fontSize: "0.88rem", px: 2.5 },
+                "& input": { color: "#FFFFFF", fontSize: "0.88rem", px: 2.2 },
               }}
             />
             <Button
+              className="kx-border-draw"
+              type="submit"
               variant="contained"
-              onClick={handleSubscribe}
+              disabled={submitting}
               endIcon={<ArrowForwardIcon />}
               sx={{
-                bgcolor: "#ffffff",
-                color: "#000000",
-                borderRadius: 9999,
+                bgcolor: "#FFFFFF",
+                color: "#141413",
+                borderRadius: "9999px",
                 px: 3,
-                fontWeight: 800,
+                fontWeight: 700,
                 fontSize: "0.88rem",
                 textTransform: "none",
                 flexShrink: 0,
-                "&:hover": { bgcolor: "#f3f4f6" },
+                "&:hover": { bgcolor: "#F0522A", color: "#FFFFFF" },
               }}
             >
               Subscribe
@@ -120,52 +130,54 @@ export function Footer() {
         </Box>
 
         {/* Links Grid */}
-        <Grid container spacing={5} sx={{ mb: 7 }}>
+        <Grid container spacing={5} sx={{ mb: 6.5 }}>
           {/* Col 1: Brand & Bio */}
           <Grid size={{ xs: 12, md: 4 }}>
             <Box
               onClick={() => navigate("/")}
-              sx={{ display: "flex", alignItems: "center", gap: 1.5, mb: 2, cursor: "pointer" }}
+              sx={{ display: "inline-flex", alignItems: "baseline", mb: 2, cursor: "pointer" }}
             >
-              <Box
-                component="img"
-                src="/img/kixora/logo.png"
-                alt="KIXORA"
+              <Typography
                 sx={{
-                  height: 40,
-                  width: "auto",
-                  objectFit: "contain",
-                  bgcolor: "#ffffff",
-                  p: 0.6,
-                  borderRadius: 2,
+                  fontFamily: '"Outfit", sans-serif',
+                  fontWeight: 700,
+                  fontSize: "1.75rem",
+                  letterSpacing: "-0.04em",
+                  color: "#FFFFFF",
+                  lineHeight: 1,
                 }}
-              />
+              >
+                Kixora
+              </Typography>
+              <Box component="span" sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: "#F0522A", ml: 0.4 }} />
             </Box>
 
-            <Typography variant="body2" sx={{ lineHeight: 1.8, mb: 3, maxWidth: 320, color: "#9ca3af" }}>
+            <Typography variant="body2" sx={{ lineHeight: 1.75, mb: 3, maxWidth: 320, color: "#A6A39B" }}>
               High-performance and luxury lifestyle footwear designed for creators, athletes, and modern tastemakers worldwide.
             </Typography>
 
             {/* Social Icons */}
             <Box sx={{ display: "flex", gap: 1 }}>
               {[
-                { icon: <InstagramIcon fontSize="small" />, url: "https://instagram.com" },
-                { icon: <TelegramIcon fontSize="small" />, url: "https://t.me" },
-                { icon: <YouTubeIcon fontSize="small" />, url: "https://youtube.com" },
-                { icon: <FacebookIcon fontSize="small" />, url: "https://facebook.com" },
+                { icon: <InstagramIcon fontSize="small" />, url: "https://instagram.com", label: "Instagram" },
+                { icon: <TelegramIcon fontSize="small" />, url: "https://t.me", label: "Telegram" },
+                { icon: <YouTubeIcon fontSize="small" />, url: "https://youtube.com", label: "YouTube" },
+                { icon: <FacebookIcon fontSize="small" />, url: "https://facebook.com", label: "Facebook" },
               ].map((s, idx) => (
                 <IconButton
                   key={idx}
+                  aria-label={s.label}
                   href={s.url}
                   target="_blank"
                   sx={{
-                    color: "#9ca3af",
-                    bgcolor: "#111827",
-                    border: "1px solid #1f2937",
+                    color: "#A6A39B",
+                    bgcolor: "#1E1E1C",
+                    border: "1px solid rgba(255, 255, 255, 0.08)",
                     p: 1,
                     "&:hover": {
-                      color: "#ffffff",
-                      bgcolor: "#1f2937",
+                      color: "#FFFFFF",
+                      bgcolor: "#F0522A",
+                      borderColor: "#F0522A",
                     },
                     transition: "all 0.2s",
                   }}
@@ -178,23 +190,23 @@ export function Footer() {
 
           {/* Col 2: Shop */}
           <Grid size={{ xs: 6, sm: 4, md: 2.5 }}>
-            <Typography variant="subtitle2" sx={{ color: "#ffffff", fontWeight: 800, mb: 2.5, letterSpacing: "0.05em" }}>
+            <Typography variant="subtitle2" sx={{ color: "#FFFFFF", fontWeight: 700, mb: 2.5, letterSpacing: "0.06em" }}>
               SHOP DROPS
             </Typography>
             <Box sx={{ display: "flex", flexDirection: "column", gap: 1.2 }}>
-              <Link onClick={() => navigate("/products")} sx={{ cursor: "pointer", "&:hover": { color: "#ffffff" } }} color="inherit" underline="none">
-                All Sneakers
+              <Link onClick={() => navigate("/products")} sx={{ cursor: "pointer", "&:hover": { color: "#FFFFFF" } }} color="inherit" underline="none">
+                All Footwear
               </Link>
-              <Link onClick={() => navigate("/products")} sx={{ cursor: "pointer", "&:hover": { color: "#ffffff" } }} color="inherit" underline="none">
-                Running & Athletic
+              <Link onClick={() => navigate("/products?collection=SNEAKERS")} sx={{ cursor: "pointer", "&:hover": { color: "#FFFFFF" } }} color="inherit" underline="none">
+                Sneakers
               </Link>
-              <Link onClick={() => navigate("/products")} sx={{ cursor: "pointer", "&:hover": { color: "#ffffff" } }} color="inherit" underline="none">
+              <Link onClick={() => navigate("/products?collection=RUNNING")} sx={{ cursor: "pointer", "&:hover": { color: "#FFFFFF" } }} color="inherit" underline="none">
+                Running &amp; Athletic
+              </Link>
+              <Link onClick={() => navigate("/products?collection=BOOTS")} sx={{ cursor: "pointer", "&:hover": { color: "#FFFFFF" } }} color="inherit" underline="none">
                 High-Top Boots
               </Link>
-              <Link onClick={() => navigate("/products")} sx={{ cursor: "pointer", "&:hover": { color: "#ffffff" } }} color="inherit" underline="none">
-                Casual Streetwear
-              </Link>
-              <Link onClick={() => navigate("/products")} sx={{ cursor: "pointer", "&:hover": { color: "#ffffff" } }} color="inherit" underline="none">
+              <Link onClick={() => navigate("/products?collection=LIMITED_DROP")} sx={{ cursor: "pointer", "&:hover": { color: "#FFFFFF" } }} color="inherit" underline="none">
                 Limited Drops
               </Link>
             </Box>
@@ -269,18 +281,8 @@ export function Footer() {
             </Link>
           </Box>
         </Box>
-
-        <Snackbar
-          open={toastOpen}
-          autoHideDuration={3500}
-          onClose={() => setToastOpen(false)}
-          anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-        >
-          <Alert severity="success" sx={{ width: "100%", borderRadius: 2, fontWeight: 700 }}>
-            {toastMsg}
-          </Alert>
-        </Snackbar>
-      </Container>
+        </Container>
+      </ScrollDepthSection>
     </Box>
   );
 }

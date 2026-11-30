@@ -5,7 +5,7 @@ import { Request, Response, NextFunction } from "express";
  * Removes keys starting with '$' or containing '.' without reassigning getter properties.
  * 100% compatible with Express 5.
  */
-function sanitizeInPlace(target: any): void {
+export function sanitizeInPlace(target: unknown): void {
   if (!target || typeof target !== "object") return;
 
   if (Array.isArray(target)) {
@@ -13,18 +13,19 @@ function sanitizeInPlace(target: any): void {
     return;
   }
 
-  for (const key of Object.keys(target)) {
+  const record = target as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
     if (key.startsWith("$") || key.includes(".")) {
-      delete target[key];
-    } else if (typeof target[key] === "object" && target[key] !== null) {
-      sanitizeInPlace(target[key]);
+      delete record[key];
+    } else if (typeof record[key] === "object" && record[key] !== null) {
+      sanitizeInPlace(record[key]);
     }
   }
 }
 
 export const noSqlSanitizer = (
   req: Request,
-  res: Response,
+  _res: Response,
   next: NextFunction
 ): void => {
   if (req.body) sanitizeInPlace(req.body);

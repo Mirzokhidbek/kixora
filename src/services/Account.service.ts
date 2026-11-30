@@ -5,15 +5,16 @@ import MemberModel from "../models/Member.model";
 import { Member } from "../libs/types/member";
 import { MemberStatus, MemberType } from "../libs/enums/member.enum";
 import Errors, { HTTPCode, Message } from "../libs/Errors";
-import { env, shapeIntoMongooseObjectId } from "../libs/config";
+import { env } from "../libs/config";
 import { mailer } from "../libs/mailer";
 import { cache } from "../libs/cache";
 import { logger } from "../libs/logger";
+import { BCRYPT_ROUNDS } from "../libs/mongo";
+import { memberStatusKey } from "../middlewares/auth";
 
 type TokenType = "RESET";
 
 const RESET_TTL_MINUTES = 30;
-const BCRYPT_ROUNDS = 10;
 
 const hashToken = (token: string) => crypto.createHash("sha256").update(token).digest("hex");
 
@@ -69,23 +70,27 @@ class AccountService {
     return { sent: true };
   }
 
-  /** Sets the new password and signs the member out everywhere (older JWTs are rejected) */
+  /** Sets the new password for active accounts and signs them out everywhere */
   public async resetPassword(token: string, newPassword: string): Promise<{ reset: true }> {
     const memberId = await this.consumeToken(token, "RESET");
-    await this.memberModel
-      .updateOne(
-        { _id: memberId },
+    const updated = await this.memberModel
+      .findOneAndUpdate(
+        { _id: memberId, memberStatus: MemberStatus.ACTIVE },
         {
           $set: {
             memberPassword: await bcrypt.hash(newPassword, BCRYPT_ROUNDS),
+            hasPassword: true,
             // JWT "iat" has 1-second precision; tokens from earlier seconds are rejected
             passwordChangedAt: new Date(),
           },
         }
       )
+      .select("_id")
+      .lean()
       .exec();
+    if (!updated) throw new Errors(HTTPCode.FORBIDDEN, Message.BLOCKED_USER);
     await this.tokenModel.deleteMany({ memberId, type: "RESET" }).exec();
-    await cache.del(`member:status:${String(memberId)}`);
+    await cache.del(memberStatusKey(String(memberId)));
     return { reset: true };
   }
 

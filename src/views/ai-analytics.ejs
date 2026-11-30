@@ -1,0 +1,345 @@
+<%- include('includes/header') %>
+
+<main class="container-fluid px-lg-5 my-4 flex-grow-1">
+  <!-- Executive Header Bar -->
+  <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3 mb-4">
+    <div>
+      <div class="d-inline-flex align-items-center gap-2 mb-1">
+        <span class="badge bg-dark text-white rounded-pill px-2.5 py-1" style="font-size: 0.68rem; letter-spacing: 0.06em;">
+          <i class="fa-solid fa-shield-halved me-1"></i>ZERO-PII AGGREGATED SIGNALS
+        </span>
+      </div>
+      <h2 class="fw-bold text-dark mb-1 tracking-tight" style="font-size: 1.5rem;">
+        AI Demand &amp; Merchant Insights
+      </h2>
+      <p class="text-muted mb-0 small">
+        Real-time shopper search intent, budget elasticity, catalog index health, and missed inventory signals across the last <%= days %> days.
+      </p>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <!-- Timeframe Filter -->
+      <div class="btn-group bg-white border rounded-2 p-1 shadow-sm" role="group" aria-label="Timeframe filter">
+        <a href="/admin/ai-analytics?days=7"
+           class="btn btn-sm rounded-1 px-3 fw-semibold <%= days === 7 ? 'btn-dark text-white' : 'btn-light text-secondary' %>">
+          Last 7 days
+        </a>
+        <a href="/admin/ai-analytics?days=30"
+           class="btn btn-sm rounded-1 px-3 fw-semibold <%= days === 30 ? 'btn-dark text-white' : 'btn-light text-secondary' %>">
+          Last 30 days
+        </a>
+        <a href="/admin/ai-analytics?days=90"
+           class="btn btn-sm rounded-1 px-3 fw-semibold <%= days === 90 ? 'btn-dark text-white' : 'btn-light text-secondary' %>">
+          Last 90 days
+        </a>
+      </div>
+
+      <!-- Reindex AI Catalog Action -->
+      <form id="reindexCatalogForm" method="POST" action="/admin/ai-analytics/reindex" class="m-0">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button type="submit" id="reindexCatalogBtn" class="btn-brand-dark rounded-2 px-3 py-2">
+          <i class="fa-solid fa-rotate"></i>
+          <span>Reindex AI Catalog</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- AI Service Health Strip -->
+  <div class="admin-card p-3 mb-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      <div class="d-flex align-items-center gap-2">
+        <span class="rounded-circle d-inline-block" style="width: 9px; height: 9px; background: <%= aiHealth.graph_ready ? '#16a34a' : '#dc2626' %>;"></span>
+        <span class="small fw-bold text-dark">
+          Graph Ready: <span class="<%= aiHealth.graph_ready ? 'text-success' : 'text-danger' %>"><%= aiHealth.graph_ready ? 'Online' : 'Offline' %></span>
+        </span>
+      </div>
+      <div class="vr bg-secondary opacity-25 d-none d-sm-block" style="height: 18px;"></div>
+      <span class="badge bg-light text-dark border px-2.5 py-1.5" style="font-size: 0.76rem; font-weight: 600;">
+        <i class="fa-solid fa-layer-group me-1 text-primary"></i>
+        Indexed Catalog: <strong id="indexedCatalogCount"><%= aiHealth.catalog_count %></strong> models
+      </span>
+      <span class="badge bg-light text-dark border px-2.5 py-1.5" style="font-size: 0.76rem; font-weight: 600;">
+        <i class="fa-solid fa-book-open me-1 text-secondary"></i>
+        Policy Chunks: <strong><%= aiHealth.policies_count %></strong>
+      </span>
+      <span class="badge bg-light text-secondary border px-2.5 py-1.5" style="font-size: 0.74rem; font-weight: 600;">
+        MCP Transport: <strong><%= aiHealth.mcp_mode %></strong>
+      </span>
+    </div>
+    <div class="text-muted small">
+      Authenticated turns ratio: <strong><%= Math.round((summary.authenticated_ratio || 0) * 100) %>%</strong>
+    </div>
+  </div>
+
+  <!-- Feedback / Unreachable Notices -->
+  <% if (unreachable) { %>
+    <div class="alert alert-warning border d-flex align-items-center gap-2 rounded-3 mb-4" role="alert">
+      <i class="fa-solid fa-triangle-exclamation"></i>
+      <div>
+        <strong>AI Gateway Unreachable:</strong> Live analytics telemetry could not be fetched from the FastAPI AI agent. Start the AI service and reload this page.
+      </div>
+    </div>
+  <% } %>
+
+  <% if (reindexStatus === 'ok') { %>
+    <div class="alert alert-success border d-flex align-items-center gap-2 rounded-3 mb-4" role="alert">
+      <i class="fa-solid fa-circle-check"></i>
+      <div>
+        Catalog vector index refreshed cleanly in ChromaDB (<%= indexedCount !== null ? indexedCount : aiHealth.catalog_count %> products synced).
+      </div>
+    </div>
+  <% } else if (reindexStatus === 'error') { %>
+    <div class="alert alert-danger border d-flex align-items-center gap-2 rounded-3 mb-4" role="alert">
+      <i class="fa-solid fa-circle-xmark"></i>
+      <div>
+        Catalog reindex failed: <%= reindexError || 'Unable to reach FastAPI AI Gateway.' %>
+      </div>
+    </div>
+  <% } %>
+
+  <div id="reindexLiveBanner" class="alert d-none rounded-3 mb-4" role="status"></div>
+
+  <!-- 4 KPI Summary Cards -->
+  <div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl-3">
+      <div class="stat-card h-100">
+        <div class="stat-icon">
+          <i class="fa-solid fa-comments"></i>
+        </div>
+        <div>
+          <div class="stat-title">Total AI Interactions</div>
+          <h3 class="stat-value"><%= summary.total_queries.toLocaleString('en-US') %></h3>
+          <div class="text-muted small mt-0.5" style="font-size: 0.75rem;">Last <%= days %> days</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-sm-6 col-xl-3">
+      <div class="stat-card h-100">
+        <div class="stat-icon">
+          <i class="fa-solid fa-gauge-high"></i>
+        </div>
+        <div>
+          <div class="stat-title">Average Latency</div>
+          <h3 class="stat-value"><%= Math.round(summary.avg_latency_ms).toLocaleString('en-US') %> <span class="fs-6 text-muted fw-normal">ms</span></h3>
+          <div class="text-muted small mt-0.5" style="font-size: 0.75rem;">End-to-end turn speed</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-sm-6 col-xl-3">
+      <div class="stat-card h-100">
+        <div class="stat-icon">
+          <i class="fa-solid fa-magnifying-glass-minus"></i>
+        </div>
+        <div>
+          <div class="stat-title">Zero-Result Rate</div>
+          <h3 class="stat-value"><%= summary.zero_results_rate.toFixed(1) %>%</h3>
+          <div class="text-muted small mt-0.5" style="font-size: 0.75rem;">
+            <%= summary.zero_results_count %> missed &bull; <%= summary.budget_exceeded_count %> over-budget
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-sm-6 col-xl-3">
+      <div class="stat-card h-100">
+        <div class="stat-icon">
+          <i class="fa-solid fa-dollar-sign"></i>
+        </div>
+        <div>
+          <div class="stat-title">Average Max Budget</div>
+          <h3 class="stat-value">
+            <% if (summary.avg_max_budget > 0) { %>
+              $<%= Number(summary.avg_max_budget).toFixed(0) %>
+            <% } else { %>
+              <span class="text-muted fs-5">N/A</span>
+            <% } %>
+          </h3>
+          <div class="text-muted small mt-0.5" style="font-size: 0.75rem;">Mean shopper ceiling</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Demand Breakdown Row -->
+  <div class="row g-3 mb-4">
+    <!-- Top Requested Collections -->
+    <div class="col-md-6 col-xl-3">
+      <div class="admin-card p-4 h-100">
+        <h6 class="fw-bold text-dark mb-1">Top Collections</h6>
+        <p class="text-muted small mb-3">Most requested silhouettes</p>
+        <% const maxColCount = summary.top_demanded_collections.length ? summary.top_demanded_collections[0].count : 1; %>
+        <% if (summary.top_demanded_collections.length) { %>
+          <div class="d-flex flex-column gap-2.5">
+            <% summary.top_demanded_collections.forEach((item) => { %>
+              <% const pct = Math.max(6, Math.round((item.count / maxColCount) * 100)); %>
+              <div>
+                <div class="d-flex justify-content-between small mb-1">
+                  <span class="fw-semibold text-dark"><%= item.collection %></span>
+                  <span class="text-muted fw-bold"><%= item.count %></span>
+                </div>
+                <div class="progress" style="height: 6px; background: #f4f4f5;">
+                  <div class="progress-bar bg-dark" role="progressbar" style="width: <%= pct %>%"></div>
+                </div>
+              </div>
+            <% }) %>
+          </div>
+        <% } else { %>
+          <p class="text-muted small mb-0">No collection demand signals yet.</p>
+        <% } %>
+      </div>
+    </div>
+
+    <!-- Top Requested EU Sizes -->
+    <div class="col-md-6 col-xl-3">
+      <div class="admin-card p-4 h-100">
+        <h6 class="fw-bold text-dark mb-1">Top EU Sizes</h6>
+        <p class="text-muted small mb-3">High-demand shoe sizes</p>
+        <% const maxSizeCount = summary.top_demanded_sizes.length ? summary.top_demanded_sizes[0].count : 1; %>
+        <% if (summary.top_demanded_sizes.length) { %>
+          <div class="d-flex flex-column gap-2.5">
+            <% summary.top_demanded_sizes.forEach((item) => { %>
+              <% const pct = Math.max(6, Math.round((item.count / maxSizeCount) * 100)); %>
+              <div>
+                <div class="d-flex justify-content-between small mb-1">
+                  <span class="fw-semibold text-dark">EU <%= item.size %></span>
+                  <span class="text-muted fw-bold"><%= item.count %></span>
+                </div>
+                <div class="progress" style="height: 6px; background: #f4f4f5;">
+                  <div class="progress-bar" role="progressbar" style="width: <%= pct %>%; background: #2563eb;"></div>
+                </div>
+              </div>
+            <% }) %>
+          </div>
+        <% } else { %>
+          <p class="text-muted small mb-0">No size demand signals yet.</p>
+        <% } %>
+      </div>
+    </div>
+
+    <!-- Top Requested Colors -->
+    <div class="col-md-6 col-xl-3">
+      <div class="admin-card p-4 h-100">
+        <h6 class="fw-bold text-dark mb-1">Top Colors</h6>
+        <p class="text-muted small mb-3">Popular colorway queries</p>
+        <% const maxColorCount = summary.top_demanded_colors.length ? summary.top_demanded_colors[0].count : 1; %>
+        <% if (summary.top_demanded_colors.length) { %>
+          <div class="d-flex flex-column gap-2.5">
+            <% summary.top_demanded_colors.forEach((item) => { %>
+              <% const pct = Math.max(6, Math.round((item.count / maxColorCount) * 100)); %>
+              <div>
+                <div class="d-flex justify-content-between small mb-1">
+                  <span class="fw-semibold text-dark"><%= item.color %></span>
+                  <span class="text-muted fw-bold"><%= item.count %></span>
+                </div>
+                <div class="progress" style="height: 6px; background: #f4f4f5;">
+                  <div class="progress-bar" role="progressbar" style="width: <%= pct %>%; background: #52525b;"></div>
+                </div>
+              </div>
+            <% }) %>
+          </div>
+        <% } else { %>
+          <p class="text-muted small mb-0">No color demand signals yet.</p>
+        <% } %>
+      </div>
+    </div>
+
+    <!-- Intent Breakdown -->
+    <div class="col-md-6 col-xl-3">
+      <div class="admin-card p-4 h-100">
+        <h6 class="fw-bold text-dark mb-1">Intent Distribution</h6>
+        <p class="text-muted small mb-3">Assistant route shares</p>
+        <% const intentEntries = Object.entries(summary.intents_breakdown || {}); %>
+        <% const maxIntentCount = intentEntries.length ? Math.max(...intentEntries.map(([, c]) => Number(c))) : 1; %>
+        <% if (intentEntries.length) { %>
+          <div class="d-flex flex-column gap-2.5">
+            <% intentEntries.forEach(([intentName, count]) => { %>
+              <% const pct = Math.max(6, Math.round((Number(count) / maxIntentCount) * 100)); %>
+              <div>
+                <div class="d-flex justify-content-between small mb-1">
+                  <span class="fw-semibold text-dark text-capitalize"><%= intentName %></span>
+                  <span class="text-muted fw-bold"><%= count %></span>
+                </div>
+                <div class="progress" style="height: 6px; background: #f4f4f5;">
+                  <div class="progress-bar" role="progressbar" style="width: <%= pct %>%; background: #16a34a;"></div>
+                </div>
+              </div>
+            <% }) %>
+          </div>
+        <% } else { %>
+          <p class="text-muted small mb-0">No intent telemetry recorded yet.</p>
+        <% } %>
+      </div>
+    </div>
+  </div>
+
+  <!-- Actionable Unmet Demand Table -->
+  <div class="admin-table-container">
+    <div class="p-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div>
+        <h5 class="fw-bold text-dark mb-0">Unmet Demand (Restocking Opportunities)</h5>
+        <p class="text-muted small mb-0">
+          Zero-result product filter combinations aggregated anonymously from AI searches &mdash; no user IDs, names, or free-text prompts are stored.
+        </p>
+      </div>
+      <span class="badge bg-light text-dark border px-2.5 py-1" style="font-size: 0.72rem; font-weight: 600;">
+        Top <%= summary.unmet_demand.length %> Gaps
+      </span>
+    </div>
+    <div class="table-responsive">
+      <table class="table admin-table align-middle mb-0">
+        <thead>
+          <tr>
+            <th class="ps-4">Collection</th>
+            <th>Color</th>
+            <th>EU Size</th>
+            <th>Max Budget</th>
+            <th class="text-end pe-4">Missed Searches</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% if (summary.unmet_demand && summary.unmet_demand.length) { %>
+            <% summary.unmet_demand.forEach((gap) => { %>
+              <tr>
+                <td class="ps-4">
+                  <span class="badge bg-light text-dark border px-2 py-1" style="font-size: 0.74rem; font-weight: 600;">
+                    <%= gap.collection || 'ANY' %>
+                  </span>
+                </td>
+                <td class="fw-semibold text-dark"><%= gap.color || 'Any' %></td>
+                <td>
+                  <% if (gap.size) { %>
+                    <span class="badge bg-white text-dark border px-2 py-1" style="font-size: 0.74rem;">EU <%= gap.size %></span>
+                  <% } else { %>
+                    <span class="text-muted small">Any</span>
+                  <% } %>
+                </td>
+                <td class="font-monospace fw-semibold">
+                  <%= gap.max_price ? '$' + Number(gap.max_price).toFixed(0) : 'Any' %>
+                </td>
+                <td class="text-end pe-4">
+                  <span class="badge-status pause">
+                    <i class="fa-solid fa-triangle-exclamation"></i> <%= gap.missed_count %> missed
+                  </span>
+                </td>
+              </tr>
+            <% }) %>
+          <% } else { %>
+            <tr>
+              <td colspan="5" class="text-center py-5 text-muted">
+                <i class="fa-solid fa-circle-check text-success mb-2 d-block fs-4"></i>
+                No unmet demand gaps recorded during the selected <%= days %>-day window.
+              </td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<script src="/js/aiAnalytics.js"></script>
+
+<%- include('includes/footer') %>

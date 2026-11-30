@@ -1,0 +1,113 @@
+<%- include('includes/header') %>
+
+<%
+  const STATUS = {
+    REQUESTED: { label: 'Waiting', cls: 'pending_payment' },
+    APPROVED: { label: 'Approved', cls: 'processing' },
+    REJECTED: { label: 'Rejected', cls: 'cancelled' },
+    COMPLETED: { label: 'Returned', cls: 'delivered' },
+  };
+  const total = Object.values(statusCounts).reduce((a, b) => a + b, 0);
+  const fmt = (d) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+%>
+
+<main class="container-fluid px-lg-5 my-4 flex-grow-1">
+  <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+    <div>
+      <div class="d-flex align-items-center gap-2 mb-1">
+        <h2 class="fw-bold text-dark mb-0 tracking-tight" style="font-size: 1.45rem;">Return Requests</h2>
+        <% if (statusCounts.REQUESTED) { %>
+          <span class="badge bg-warning text-dark rounded-pill px-2.5 py-1" style="font-size: 0.75rem; font-weight: 700;"><%= statusCounts.REQUESTED %> waiting</span>
+        <% } %>
+      </div>
+      <p class="text-muted mb-0 small">
+        Approve or reject what customers ask to return. When the pair arrives back, "Mark Returned" restocks it,
+        marks the payment refunded (refund the customer yourself) and takes back the loyalty points.
+      </p>
+    </div>
+  </div>
+
+  <div class="admin-card p-3 mb-4">
+    <div class="d-flex flex-wrap gap-1.5">
+      <a class="filter-pill-btn text-decoration-none <%= activeStatus === 'ALL' ? 'active' : '' %>" href="/admin/return/all">All (<%= total %>)</a>
+      <% Object.keys(STATUS).forEach((s) => { %>
+        <a class="filter-pill-btn text-decoration-none <%= activeStatus === s ? 'active' : '' %>" href="/admin/return/all?status=<%= s %>">
+          <%= STATUS[s].label %> (<%= statusCounts[s] || 0 %>)
+        </a>
+      <% }) %>
+    </div>
+  </div>
+
+  <div class="admin-table-container">
+    <div class="table-responsive">
+      <table class="table admin-table align-middle mb-0">
+        <thead>
+          <tr>
+            <th scope="col" class="ps-4">Order</th>
+            <th scope="col">Customer</th>
+            <th scope="col">Reason</th>
+            <th scope="col">Amount</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="text-center pe-4">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% if (requests.length) { %>
+            <% requests.forEach((r) => { const st = STATUS[r.status] || { label: r.status, cls: '' }; %>
+              <tr>
+                <td class="ps-4">
+                  <div class="fw-bold text-dark font-monospace">#KX-<%= String(r.orderId).slice(-6).toUpperCase() %></div>
+                  <div class="text-muted" style="font-size: 0.74rem;">Requested <%= fmt(r.createdAt) %></div>
+                </td>
+                <td>
+                  <div class="fw-semibold text-dark" style="font-size: 0.86rem;"><%= r.member ? r.member.memberNick : 'Customer' %></div>
+                  <div class="text-muted" style="font-size: 0.74rem;"><%= r.member && (r.member.memberEmail || r.member.memberPhone) || '' %></div>
+                </td>
+                <td style="max-width: 280px;">
+                  <div class="fw-semibold text-dark" style="font-size: 0.84rem;"><%= reasonLabels[r.reason] || r.reason %></div>
+                  <% if (r.note) { %><div class="text-muted fst-italic" style="font-size: 0.76rem;">“<%= r.note %>”</div><% } %>
+                  <% if (r.adminNote) { %><div class="text-secondary" style="font-size: 0.74rem;"><i class="fa-solid fa-reply me-1"></i><%= r.adminNote %></div><% } %>
+                </td>
+                <td class="font-monospace" style="font-size: 0.86rem;">$<%= Number(r.order ? r.order.orderTotal : 0).toFixed(2) %></td>
+                <td><span class="badge-status <%= st.cls %>"><%= st.label %></span></td>
+                <td class="text-center pe-4">
+                  <% if (r.status === 'REQUESTED') { %>
+                    <button type="button" class="btn-brand-dark rounded-2 px-3 py-1 return-decision-btn" style="font-size: 0.8rem;"
+                            data-id="<%= r._id %>" data-decision="APPROVED"
+                            data-prompt="Optional note for the customer (e.g. where to send the pair):">
+                      Approve
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-danger rounded-2 px-2 py-1 ms-1 return-decision-btn" style="font-size: 0.78rem;"
+                            data-id="<%= r._id %>" data-decision="REJECTED"
+                            data-prompt="Why is the return rejected? (sent to the customer)">
+                      Reject
+                    </button>
+                  <% } else if (r.status === 'APPROVED') { %>
+                    <button type="button" class="btn btn-sm btn-dark rounded-2 px-3 py-1 return-complete-btn" style="font-size: 0.8rem; background: #059669; border-color: #059669;"
+                            data-id="<%= r._id %>">
+                      <i class="fa-solid fa-box me-1"></i> Mark Returned
+                    </button>
+                  <% } else { %>
+                    <span class="text-muted small">—</span>
+                  <% } %>
+                </td>
+              </tr>
+            <% }) %>
+          <% } else { %>
+            <tr>
+              <td colspan="6" class="text-center py-5 text-muted">
+                <i class="fa-solid fa-rotate-left fa-2x mb-2 d-block opacity-50"></i>
+                <div class="fw-bold text-dark">No return requests</div>
+                <p class="small mb-0">Customers can ask to return delivered orders within the return window from their orders page.</p>
+              </td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<script src="/js/returns.js"></script>
+
+<%- include('includes/footer') %>

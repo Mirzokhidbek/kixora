@@ -1,4 +1,4 @@
-import { MemberStatus, MemberType } from "../enums/common.enum";
+import { MemberStatus, MemberType, ProductCollection } from "../enums/common.enum";
 
 export interface Member {
   _id: string;
@@ -10,10 +10,30 @@ export interface Member {
   memberAddress?: string;
   memberDesc?: string;
   memberImage?: string;
+  memberPreferredSize?: number;
+  memberPreferredCollections?: ProductCollection[];
+  memberPreferredColors?: string[];
+  hasPassword?: boolean;
   memberPoints: number;
   googleId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface MemberUpdateInput {
+  memberNick?: string;
+  memberPhone?: string;
+  memberAddress?: string;
+  memberDesc?: string;
+  memberImage?: File | string;
+  memberPreferredSize?: number | null;
+  memberPreferredCollections?: ProductCollection[];
+  memberPreferredColors?: string[];
+}
+
+export interface ChangePasswordInput {
+  currentPassword?: string;
+  newPassword: string;
 }
 
 export interface MemberInput {

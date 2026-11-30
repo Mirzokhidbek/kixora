@@ -63,7 +63,7 @@ Holat belgilari:
 | A-9 | `dist/` da eski fayllar qolib ketardi (`router-admin.js`). | `npm run build` avval `dist` ni tozalaydi. `npm run typecheck` skripti qo'shildi. | ✅ |
 | A-10 | Admin panel va REST API bitta jarayonda. | Router, middleware va session darajasida ajratildi (session faqat `/admin` da). Alohida servisga ajratish hozirgi hajmda shart emas. | ⚠️ |
 | A-11 | Klientda state uch joyda boshqariladi: Redux, Context va localStorage hook'lari. | Takroriy interceptor olib tashlandi. State'ni bitta joyga yig'ish katta refaktor, shuning uchun D-7 ga qarang. | 📋 |
-| A-12 | Klient komponentlari juda katta (`AuthModal` 948, `AISearchDialog` 730, `CheckoutModal` 617 qator). | Testsiz bo'lib chiqish UI'ni buzish xavfini tug'diradi. Tavsiya: D-7. | 📋 |
+| A-12 | Klient komponentlari juda katta (`AuthModal` 948, `AIAssistantDrawer` 730, `CheckoutModal` 617 qator). | Testsiz bo'lib chiqish UI'ni buzish xavfini tug'diradi. Tavsiya: D-7. | 📋 |
 
 ## 4. System design va ma'lumotlar yaxlitligi
 
@@ -242,7 +242,7 @@ Qarorlar (foydalanuvchi bilan kelishilgan): to'lov hozircha **test rejimi** (haq
 | D-12 | CI yo'q edi. | `.github/workflows/ci.yml`: backend uchun typecheck, test va build; klient uchun typecheck, lint, test va build. | ✅ (GitHub'da hali ishga tushirilmagan) |
 | D-13 | `memberNick` unique emas edi. | Unique index (`nestar` da takroriy niklar yo'q, tekshirildi). Google signup'dagi poyga holatida qayta urinadi. | ✅ |
 | D-14 | `mongoose@6` eskirgan edi. | `mongoose@8.24`. | ✅ |
-| A-12 | Katta komponentlar. | `AuthModal` 948 → 332 qator (AuthField, LoginForm, SignupForm, AuthShowcase, GoogleButton, PolicyDialog). `CheckoutModal` 617 → 238 qator (Shipping, Payment va Review qadamlari). `AISearchDialog` 730 → 399 qator (AIPopularRequests, AIRecommendation, AIProductCard). | ✅ |
+| A-12 | Katta komponentlar. | `AuthModal` 948 → 332 qator (AuthField, LoginForm, SignupForm, AuthShowcase, GoogleButton, PolicyDialog). `CheckoutModal` 617 → 238 qator (Shipping, Payment va Review qadamlari). `AIAssistantDrawer` 730 → 399 qator (AIPopularRequests, AIRecommendation, AIProductCard). | ✅ |
 | C-8 | Klientda testlar yo'q edi. | Vitest: narx, yetkazish formasi va rasm URL'i bo'yicha 13 ta test. | ✅ |
 | — | `ai-plugin.json` noto'g'ri manzilga ishora qilardi. ChatGPT plaginlari 2024 yilda yopilgan. | Fayl o'chirildi (`llms.txt` qoldi). | ✅ |
 
@@ -340,8 +340,8 @@ Testlar to'liq alohida muhitda o'tkazildi: vaqtinchalik `kixora_e2e_*` bazasi, a
 ### Railway'da qilinadigan ishlar
 1. **`kixora_frontend` → Variables:**
    - `VITE_API_URL` ni **o'chiring** yoki `/api` qiling;
-   - `API_ORIGIN=https://burak-backend-production.up.railway.app` qo'shing;
+   - `API_ORIGIN=https://kixora-backend-production.up.railway.app` qo'shing;
    - `PROXY_SECRET=<uzun tasodifiy qiymat>` qo'shing.
 2. **`kixora_frontend` → Settings:** Root Directory `kixora-client`, Start Command `npm start` (yoki bo'sh qoldiring).
-3. **Backend xizmati → Variables:** o'sha `PROXY_SECRET`. `ALLOWED_ORIGINS` ga frontend manzilini qo'shing (`https://burak-frontend-production.up.railway.app`).
+3. **Backend xizmati → Variables:** o'sha `PROXY_SECRET`. `ALLOWED_ORIGINS` ga frontend manzilini qo'shing (`https://kixora-frontend-production.up.railway.app`).
 4. Oxirgi commit'dan **Redeploy** qiling. "failed to fetch snapshot" yana chiqsa, bu Railway tomonidagi muammo, Railway support'ga murojaat qiling.

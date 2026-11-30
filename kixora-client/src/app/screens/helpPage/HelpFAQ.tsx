@@ -23,7 +23,7 @@ const FAQ_ITEMS = [
   {
     category: "SHIPPING",
     q: "How long does express shipping take and is it free?",
-    a: "We offer complimentary express delivery across Uzbekistan on all orders over $100. Standard delivery arrives within 24 to 48 hours with door-to-door real-time tracking.",
+    a: `We offer complimentary express delivery across Uzbekistan on all orders over $${STORE_INFO.freeDeliveryFrom} (orders under $${STORE_INFO.freeDeliveryFrom} carry a $${STORE_INFO.deliveryFee} flat delivery fee). Standard delivery arrives within 24 to 48 hours with door-to-door real-time tracking.`,
   },
   {
     category: "AUTHENTICITY",

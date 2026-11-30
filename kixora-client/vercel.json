@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://burak-backend-production.up.railway.app/:path*"
+      "destination": "https://api.kixora.com/:path*"
     },
     {
       "source": "/(.*)",
