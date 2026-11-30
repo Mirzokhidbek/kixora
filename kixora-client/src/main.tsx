@@ -5,6 +5,7 @@ import { GoogleOAuthProvider } from "@react-oauth/google";
 import { store } from "./app/store";
 import { ContextProvider } from "./app/context/ContextProvider";
 import App from "./app/App";
+import "./index.css";
 
 const googleClientId =
   import.meta.env.VITE_GOOGLE_CLIENT_ID ||

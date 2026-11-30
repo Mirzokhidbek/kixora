@@ -15,12 +15,22 @@
       </p>
     </div>
 
-    <div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <% const syncOk = typeof aiSyncActive !== 'undefined' ? aiSyncActive : true; %>
+      <span id="aiAutoSyncStatusPill"
+            data-ai-online="<%= syncOk ? 'true' : 'false' %>"
+            class="badge <%= syncOk ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-warning-subtle text-dark border border-warning-subtle' %> rounded-pill px-2.5 py-1.5"
+            style="font-size: 0.72rem; font-weight: 600;">
+        <i class="fa-solid <%= syncOk ? 'fa-bolt' : 'fa-triangle-exclamation' %> me-1"></i>
+        <%= syncOk ? 'AI Auto-Sync Active' : 'AI Offline (Use Reindex Later)' %>
+      </span>
       <button class="btn-brand-dark rounded-2 px-3 py-1.5" data-bs-toggle="modal" data-bs-target="#addProductModal">
         <i class="fa-solid fa-plus me-1"></i> Add New Sneaker Drop
       </button>
     </div>
   </div>
+
+  <div id="catalogSyncFeedback" class="alert d-none rounded-3 mb-3 py-2 px-3 small" role="status"></div>
 
   <!-- Search & Collection Filters Card -->
   <div class="admin-card p-3 mb-4">
@@ -47,6 +57,9 @@
           </button>
           <button type="button" class="filter-pill-btn collection-filter-btn" data-collection="BOOTS">
             <span class="rounded-circle d-inline-block me-1" style="width: 7px; height: 7px; background: #f59e0b;"></span> Boots
+          </button>
+          <button type="button" class="filter-pill-btn collection-filter-btn" data-collection="CASUAL">
+            <span class="rounded-circle d-inline-block me-1" style="width: 7px; height: 7px; background: #0ea5e9;"></span> Casual
           </button>
           <button type="button" class="filter-pill-btn collection-filter-btn" data-collection="LIMITED_DROP">
             <span class="rounded-circle d-inline-block me-1" style="width: 7px; height: 7px; background: #10b981;"></span> Limited Drop
@@ -87,9 +100,11 @@
                 <td class="ps-4 fw-bold text-muted" style="font-size: 0.8rem;"><%= index + 1 %></td>
                 <td>
                   <% if (product.productImages && product.productImages.length) { %>
-                    <img src="/<%= product.productImages[0].replace('public/', '') %>" 
-                         alt="<%= product.productName %>" 
-                         class="product-img-thumb" 
+                    <% const thumbRaw = String(product.productImages[0] || ''); %>
+                    <% const thumbSrc = /^https?:\/\//i.test(thumbRaw) ? thumbRaw : '/' + thumbRaw.replace(/\\/g, '/').replace(/^public\//, '').replace(/^\/+/, ''); %>
+                    <img src="<%= thumbSrc %>"
+                         alt="<%= product.productName %>"
+                         class="product-img-thumb"
                          data-fallback-src="/img/kixora/sneakers.jpg">
                   <% } else { %>
                     <div class="product-img-thumb d-flex align-items-center justify-content-center text-muted">
@@ -109,6 +124,12 @@
                 </td>
                 <td>
                   <span class="fw-bold text-dark font-monospace" style="font-size: 0.9rem;">$<%= Number(product.productPrice).toFixed(2) %></span>
+                  <% if (product.productCompareAtPrice && product.productCompareAtPrice > product.productPrice) { %>
+                    <div style="font-size: 0.72rem;">
+                      <span class="text-muted text-decoration-line-through font-monospace">$<%= Number(product.productCompareAtPrice).toFixed(2) %></span>
+                      <span class="badge bg-danger-subtle text-danger ms-1">-<%= Math.round((1 - product.productPrice / product.productCompareAtPrice) * 100) %>%</span>
+                    </div>
+                  <% } %>
                 </td>
                 <td>
                   <% if (product.productLeftCount <= 5) { %>
@@ -120,7 +141,21 @@
                       <%= product.productLeftCount %> pairs
                     </span>
                   <% } %>
-                  <% if (product.productSizeStock && product.productSizeStock.length) { %>
+                  <% if (product.productVariants && product.productVariants.length) { %>
+                    <%
+                      const perColor = [];
+                      product.productVariants.forEach((v) => {
+                        const row = perColor.find((c) => c.color.toLowerCase() === v.color.toLowerCase());
+                        if (row) row.stock += v.stock; else perColor.push({ color: v.color, stock: v.stock });
+                      });
+                    %>
+                    <div class="text-muted mt-1" style="font-size: 0.68rem; line-height: 1.3;">
+                      <% perColor.forEach((c) => { %>
+                        <span class="<%= c.stock === 0 ? 'text-danger' : '' %>"><%= c.color %>: <%= c.stock %></span><br>
+                      <% }) %>
+                      <span class="text-secondary"><%= product.productVariants.length %> SKUs</span>
+                    </div>
+                  <% } else if (product.productSizeStock && product.productSizeStock.length) { %>
                     <div class="text-muted mt-1" style="font-size: 0.68rem; line-height: 1.3;">
                       <% product.productSizeStock.forEach((s) => { %>
                         <span class="<%= s.count === 0 ? 'text-danger' : '' %>">EU <%= s.size %>: <%= s.count %></span><br>
@@ -148,16 +183,29 @@
                   <span id="status-badge-<%= product._id %>" class="badge-status <%= product.productStatus.toLowerCase() %>">
                     <%= product.productStatus %>
                   </span>
+                  <div id="status-caption-<%= product._id %>" class="mt-1 fw-semibold" style="font-size: 0.68rem;">
+                    <% if (product.productStatus === 'PROCESS') { %>
+                      <span class="text-success">Live in Store &amp; AI</span>
+                    <% } else if (product.productStatus === 'PAUSE') { %>
+                      <span class="text-muted">Hidden (Draft)</span>
+                    <% } else { %>
+                      <span class="text-danger">Removed</span>
+                    <% } %>
+                  </div>
                 </td>
                 <td class="text-center">
-                  <button type="button" 
+                  <button type="button"
                           class="btn-brand-outline rounded-2 px-2.5 py-1 edit-product-trigger"
                           style="font-size: 0.78rem;"
                           data-id="<%= product._id %>"
                           data-name="<%= product.productName %>"
                           data-price="<%= product.productPrice %>"
+                          data-compare-at="<%= product.productCompareAtPrice || '' %>"
+                          data-variants="<%= JSON.stringify((product.productVariants || []).map((v) => ({ color: v.color, size: v.size, stock: v.stock, sku: v.sku }))) %>"
                           data-stock="<%= product.productLeftCount %>"
                           data-sizestock="<%= (product.productSizeStock || []).map((s) => s.size + ':' + s.count).join(', ') %>"
+                          data-colors="<%= (product.productColors || []).join(', ') %>"
+                          data-status="<%= product.productStatus %>"
                           data-collection="<%= product.productCollection %>"
                           data-size="<%= product.productSize || '42' %>"
                           data-desc="<%= product.productDesc || '' %>"
@@ -165,7 +213,7 @@
                           data-midsole="<%= product.productMidsole || '' %>"
                           data-outsole="<%= product.productOutsole || '' %>"
                           data-weight="<%= product.productWeight || '' %>"
-                          data-images="<%= JSON.stringify((product.productImages || []).map((img) => '/' + img.replace('public/', ''))) %>">
+                          data-images="<%= JSON.stringify((product.productImages || []).map((img) => /^https?:\/\//i.test(img) ? img : '/' + String(img).replace(/\\/g, '/').replace(/^public\//, '').replace(/^\/+/, ''))) %>">
                     <i class="fa-solid fa-pen-to-square me-1"></i> Edit
                   </button>
                 </td>
@@ -218,26 +266,37 @@
                 <input type="text" class="form-control-modern w-100" name="productName" placeholder="e.g. Nike Dunk Low Retro" required>
               </div>
 
-              <div class="col-md-3">
+              <div class="col-md-2">
                 <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">PRICE ($)</label>
-                <input type="number" step="0.01" class="form-control-modern w-100" name="productPrice" placeholder="135.00" required>
+                <input type="number" step="0.01" class="form-control-modern w-100" name="productPrice" id="addProductPrice" placeholder="135.00" required>
               </div>
 
-              <div class="col-md-3">
-                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">STOCK COUNT</label>
-                <input type="number" class="form-control-modern w-100" name="productLeftCount" placeholder="50" required>
+              <div class="col-md-2">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" title="Shown struck through when higher than the price">OLD PRICE ($)</label>
+                <input type="number" step="0.01" min="0" class="form-control-modern w-100" name="productCompareAtPrice" id="addProductCompareAt" placeholder="optional">
+              </div>
+
+              <div class="col-md-2">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">TOTAL STOCK</label>
+                <input type="number" class="form-control-modern w-100" id="addProductLeftCount" name="productLeftCount" placeholder="Auto" min="0" value="0">
               </div>
 
               <div class="col-12">
-                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">STOCK PER SIZE (EU)</label>
-                <input type="text" class="form-control-modern w-100" name="productSizeStock" placeholder="40:5, 41:3, 42:0">
-                <div class="form-text" style="font-size: 0.7rem;">Optional, e.g. <code>40:5, 41:3, 42:0</code>. When set, each size is sold separately and the total is calculated.</div>
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="addProductColors">COLORWAYS (COMMA-SEPARATED)</label>
+                <input type="text" class="form-control-modern w-100" name="productColors" id="addProductColors" placeholder="e.g. Black, White, Red" value="Black, White">
+              </div>
+
+              <div class="col-12">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">STOCK BY COLOR &amp; EU SIZE</label>
+                <div class="variant-matrix" id="addVariantMatrix" data-colors-input="#addProductColors" data-total-input="#addProductLeftCount" data-output="#addProductVariants"></div>
+                <input type="hidden" name="productVariants" id="addProductVariants">
+                <div class="form-text" style="font-size: 0.7rem;">Each filled cell is a variant with its own SKU. Leave a cell empty if that color is not made in that size; <code>0</code> means sold out. The total is calculated for you.</div>
               </div>
 
               <div class="col-md-6">
                 <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">COLLECTION CATEGORY</label>
                 <select class="form-select-modern w-100" name="productCollection" id="productCollectionSelect" required>
-                  <option value="SNEAKERS" selected>Sneakers (Street & Court)</option>
+                  <option value="SNEAKERS" selected>Sneakers (Street &amp; Court)</option>
                   <option value="RUNNING">Running (Lightweight Foam)</option>
                   <option value="BOOTS">Boots (All-Weather Traction)</option>
                   <option value="CASUAL">Casual (Everyday Lifestyle)</option>
@@ -245,18 +304,14 @@
                 </select>
               </div>
 
-              <div class="col-md-6" id="productSizeBox">
-                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">PRIMARY EU SIZE</label>
-                <select class="form-select-modern w-100" name="productSize">
-                  <option value="39">EU 39</option>
-                  <option value="40">EU 40</option>
-                  <option value="41">EU 41</option>
-                  <option value="42" selected>EU 42</option>
-                  <option value="43">EU 43</option>
-                  <option value="44">EU 44</option>
-                  <option value="45">EU 45</option>
+              <div class="col-md-6">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">CATALOG VISIBILITY</label>
+                <select class="form-select-modern w-100" name="productStatus">
+                  <option value="PROCESS" selected>PROCESS — Live in Store &amp; AI</option>
+                  <option value="PAUSE">PAUSE — Hidden (Draft)</option>
                 </select>
               </div>
+
 
               <div class="col-12">
                 <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">MATERIALS & DESCRIPTION</label>
@@ -282,7 +337,7 @@
 
               <div class="col-12">
                 <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">STUDIO PHOTOS (UP TO 5)</label>
-                <input type="file" class="form-control-modern w-100" name="productImages" id="productImagesInput" multiple accept="image/*" required>
+                <input type="file" class="form-control-modern w-100" name="productImages" id="productImagesInput" multiple accept="image/jpeg,image/png,image/webp,image/gif" required>
                 <div class="d-flex flex-wrap gap-2 mt-2" id="imagePreviewContainer"></div>
               </div>
             </div>
@@ -320,26 +375,37 @@
                 <input type="text" class="form-control-modern w-100" id="editProductName" required>
               </div>
 
-              <div class="col-md-3">
+              <div class="col-md-2">
                 <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">PRICE ($)</label>
                 <input type="number" step="0.01" class="form-control-modern w-100" id="editProductPrice" required>
               </div>
 
-              <div class="col-md-3">
-                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">STOCK COUNT</label>
-                <input type="number" class="form-control-modern w-100" id="editProductLeftCount" required>
+              <div class="col-md-2">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" title="Shown struck through when higher than the price">OLD PRICE ($)</label>
+                <input type="number" step="0.01" min="0" class="form-control-modern w-100" id="editProductCompareAt" placeholder="optional">
+              </div>
+
+              <div class="col-md-2">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">TOTAL STOCK</label>
+                <input type="number" class="form-control-modern w-100" id="editProductLeftCount" min="0" required>
               </div>
 
               <div class="col-12">
-                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">STOCK PER SIZE (EU)</label>
-                <input type="text" class="form-control-modern w-100" id="editProductSizeStock" placeholder="40:5, 41:3, 42:0">
-                <div class="form-text" style="font-size: 0.7rem;">Optional, e.g. <code>40:5, 41:3, 42:0</code>. When set, each size is sold separately and the total is calculated.</div>
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;" for="editProductColors">COLORWAYS (COMMA-SEPARATED)</label>
+                <input type="text" class="form-control-modern w-100" id="editProductColors" placeholder="e.g. Black, White, Red">
+              </div>
+
+              <div class="col-12">
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">STOCK BY COLOR &amp; EU SIZE</label>
+                <div class="variant-matrix" id="editVariantMatrix" data-colors-input="#editProductColors" data-total-input="#editProductLeftCount" data-output="#editProductVariants"></div>
+                <input type="hidden" id="editProductVariants">
+                <div class="form-text" style="font-size: 0.7rem;">Each filled cell is a variant with its own SKU. Leave a cell empty if that color is not made in that size; <code>0</code> means sold out. The total is calculated for you.</div>
               </div>
 
               <div class="col-md-6">
                 <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">COLLECTION CATEGORY</label>
                 <select class="form-select-modern w-100" id="editProductCollection" required>
-                  <option value="SNEAKERS">Sneakers (Street & Court)</option>
+                  <option value="SNEAKERS">Sneakers (Street &amp; Court)</option>
                   <option value="RUNNING">Running (Lightweight Foam)</option>
                   <option value="BOOTS">Boots (All-Weather Traction)</option>
                   <option value="CASUAL">Casual (Everyday Lifestyle)</option>
@@ -348,19 +414,16 @@
               </div>
 
               <div class="col-md-6">
-                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">PRIMARY EU SIZE</label>
-                <select class="form-select-modern w-100" id="editProductSize">
-                  <option value="NORMAL">Standard release</option>
-                  <option value="38">EU 38</option>
-                  <option value="39">EU 39</option>
-                  <option value="40">EU 40</option>
-                  <option value="41">EU 41</option>
-                  <option value="42">EU 42</option>
-                  <option value="43">EU 43</option>
-                  <option value="44">EU 44</option>
-                  <option value="45">EU 45</option>
+                <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">CATALOG VISIBILITY</label>
+                <select class="form-select-modern w-100" id="editProductStatus">
+                  <option value="PROCESS">PROCESS — Live in Store &amp; AI</option>
+                  <option value="PAUSE">PAUSE — Hidden (Draft)</option>
+                  <option value="DELETE">DELETE — Archived</option>
                 </select>
               </div>
+
+
+              <input type="hidden" id="editProductSize" value="42">
 
               <div class="col-12">
                 <label class="form-label fw-bold small text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">DESCRIPTION & MATERIALS</label>
@@ -409,6 +472,7 @@
   </div>
 </main>
 
+<script src="/js/image-uploader.js"></script>
 <script src="/js/products.js"></script>
 
 <%- include('includes/footer') %>

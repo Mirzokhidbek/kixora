@@ -14,6 +14,7 @@ import { noSqlSanitizer } from "./libs/sanitizer";
 import { MORGAN_FORMAT, env } from "./libs/config";
 import { globalLimiter } from "./libs/rateLimiter";
 import { errorHandler, notFound } from "./middlewares/errorHandler";
+import { verifySpaOrigin } from "./middlewares/auth";
 import { contentSecurityPolicy, cspNonce } from "./middlewares/csp";
 import { logger } from "./libs/logger";
 
@@ -55,23 +56,35 @@ app.use(
 
 // Static assets (admin css/js/img) and uploaded images
 app.use(express.static(path.resolve("src/public")));
-app.use("/uploads", express.static(env.uploadDir));
-app.use("/uploads", express.static(path.resolve("uploads"))); // legacy upload location
+// Upload file names are unique (timestamp + random) and never rewritten, so browsers/CDNs may cache them for a year
+const uploadCache = { maxAge: "365d", immutable: true };
+app.use("/uploads", express.static(env.uploadDir, uploadCache));
+app.use("/uploads", express.static(path.resolve("uploads"), uploadCache)); // legacy upload location
 app.use("/uploads", (_req, res) => {
   res.status(404).send("File not found");
 });
 app.use(express.static(path.resolve("public")));
 
+// Rate-limit abusive traffic before running body parsers or sanitizers
+app.use(globalLimiter);
 app.use(express.urlencoded({ extended: true, limit: "100kb" }));
-app.use(express.json({ limit: "100kb" }));
+const aiChatJsonParser = express.json({ limit: "2mb" });
+const defaultJsonParser = express.json({ limit: "100kb" });
+const AI_CHAT_PATH_RE = /^\/ai\/chat(?:\/stream)?\/?$/;
+app.use((req, res, next) => {
+  if (AI_CHAT_PATH_RE.test(req.path)) {
+    return aiChatJsonParser(req, res, next);
+  }
+  return defaultJsonParser(req, res, next);
+});
 app.use(cookieParser());
 // path without query string: search terms / ids in queries stay out of the logs
 morgan.token("path", (req) => (req as express.Request).originalUrl.split("?")[0]);
 app.use(morgan(MORGAN_FORMAT));
 
-// NoSQL query injection protection (removes $ and . keys)
+// NoSQL query injection protection (removes $ and . keys) and SPA cookie CSRF origin check
 app.use(noSqlSanitizer);
-app.use(globalLimiter);
+app.use(verifySpaOrigin);
 
 /** 2-SESSIONS (admin panel only) **/
 app.use(
@@ -106,7 +119,15 @@ app.set("views", [path.resolve("src/views"), path.join(__dirname, "views")]);
 app.set("view engine", "ejs");
 
 /** 4-ROUTERS **/
-// Health check (also reports DB connectivity for the platform)
+// Health checks (also reports DB connectivity for the platform)
+app.get("/healthz", (_req, res) => {
+  const dbConnected = mongoose.connection.readyState === 1;
+  res.status(dbConnected ? 200 : 503).json({
+    status: dbConnected ? "ok" : "degraded",
+    database: dbConnected ? "connected" : "disconnected",
+  });
+});
+
 app.get("/", (_req, res) => {
   const dbConnected = mongoose.connection.readyState === 1;
   res.status(dbConnected ? 200 : 503).json({

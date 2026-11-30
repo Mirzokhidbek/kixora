@@ -6,121 +6,127 @@
  * verification. Auth uses the httpOnly cookie set by the server (never localStorage).
  */
 
-import axios from "axios";
-import { serverApi } from "../../lib/config";
-import type { Member, LoginInput, MemberInput } from "../../lib/types/member";
+import { httpClient } from "../../lib/api/httpClient";
+import type {
+  ChangePasswordInput,
+  LoginInput,
+  Member,
+  MemberInput,
+  MemberUpdateInput,
+} from "../../lib/types/member";
 
-
-class MemberService {
-  private readonly path: string;
-
-  constructor() {
-    this.path = serverApi;
+function unwrapAuthMember(data: Member | { member?: Member }): Member {
+  if (data && typeof data === "object" && "member" in data && data.member) {
+    return data.member;
   }
+  return data as Member;
+}
 
-  /**
-   * Fetch active Restaurant member information (brand info, phone, address).
-   */
-  public async getRestaurant(): Promise<Member> {
-    try {
-      const url = `${this.path}/member/restaurant`;
-      const result = await axios.get(url, { withCredentials: true });
-      return result.data;
-    } catch (err) {
-      console.log("Error, getRestaurant:", err);
-      throw err;
-    }
-  }
-
-  /**
-   * Fetch Top active members / leaderboard based on activity points.
-   */
-  public async getTopUsers(): Promise<Member[]> {
-    try {
-      const url = `${this.path}/member/top-users`;
-      const result = await axios.get(url, { withCredentials: true });
-      return result.data;
-    } catch (err) {
-      console.log("Error, getTopUsers:", err);
-      throw err;
-    }
-  }
-
+export class MemberService {
   /**
    * Fetch current authenticated member's complete details.
    */
   public async getMemberDetail(): Promise<Member> {
-    const url = `${this.path}/member/detail`;
-    const result = await axios.get(url, { withCredentials: true });
+    const result = await httpClient.get<Member>("/member/detail");
     return result.data;
   }
 
-  public async updateMember(input: any): Promise<Member> {
-    try {
-      const url = `${this.path}/member/update`;
+  public async updateMember(input: MemberUpdateInput): Promise<Member> {
+    if (input.memberImage instanceof File) {
       const formData = new FormData();
-      if (input.memberNick) formData.append("memberNick", input.memberNick);
-      if (input.memberPhone) formData.append("memberPhone", input.memberPhone);
-      if (input.memberAddress) formData.append("memberAddress", input.memberAddress);
-      if (input.memberDesc) formData.append("memberDesc", input.memberDesc);
-      if (input.memberImage) formData.append("memberImage", input.memberImage);
+      if (input.memberNick !== undefined) formData.append("memberNick", input.memberNick);
+      if (input.memberPhone !== undefined) formData.append("memberPhone", input.memberPhone);
+      if (input.memberAddress !== undefined) formData.append("memberAddress", input.memberAddress);
+      if (input.memberDesc !== undefined) formData.append("memberDesc", input.memberDesc);
+      if (input.memberPreferredSize !== undefined) {
+        formData.append(
+          "memberPreferredSize",
+          input.memberPreferredSize === null ? "" : String(input.memberPreferredSize)
+        );
+      }
+      if (input.memberPreferredCollections !== undefined) {
+        formData.append(
+          "memberPreferredCollections",
+          JSON.stringify(input.memberPreferredCollections)
+        );
+      }
+      if (input.memberPreferredColors !== undefined) {
+        formData.append("memberPreferredColors", JSON.stringify(input.memberPreferredColors));
+      }
+      formData.append("memberImage", input.memberImage);
 
-      const result = await axios.post(url, formData, {
-        withCredentials: true,
+      const result = await httpClient.post<Member>("/member/update", formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       return result.data;
+    }
+
+    const result = await httpClient.patch<Member>("/member/me", input);
+    return result.data;
+  }
+
+  public async patchMe(input: Omit<MemberUpdateInput, "memberImage">): Promise<Member> {
+    const result = await httpClient.patch<Member>("/member/me", input);
+    return result.data;
+  }
+
+  public async changePassword(input: ChangePasswordInput): Promise<Member> {
+    const result = await httpClient.post<{ member: Member; changed?: boolean } | Member>(
+      "/member/password/change",
+      input
+    );
+    return unwrapAuthMember(result.data);
+  }
+
+  public async signup(input: MemberInput): Promise<Member> {
+    try {
+      const result = await httpClient.post<Member | { member: Member }>("/member/signup", input);
+      return unwrapAuthMember(result.data);
     } catch (err) {
-      console.log("Error, updateMember:", err);
+      console.log("Error, signup:", err);
       throw err;
     }
   }
 
   public async login(input: LoginInput): Promise<Member> {
-    const url = `${this.path}/member/login`;
-    const result = await axios.post(url, input, { withCredentials: true });
-    const member = result.data?.member || result.data;
-    return member;
-  }
-
-  /**
-   * Google sign-in: only the signed ID token is sent; the server verifies its
-   * signature and reads the email/name from it (client-supplied profile data is never trusted).
-   */
-  public async googleLogin(credential: string): Promise<Member> {
-    const url = `${this.path}/member/google-login`;
-    const result = await axios.post(url, { credential }, { withCredentials: true });
-    const member = result.data?.member || result.data;
-    return member;
-  }
-
-  public async signup(input: MemberInput): Promise<Member> {
-    const url = `${this.path}/member/signup`;
-    const result = await axios.post(url, input, { withCredentials: true });
-    const member = result.data?.member || result.data;
-    return member;
-  }
-
-  public async logout(): Promise<boolean> {
     try {
-      const url = `${this.path}/member/logout`;
-      const result = await axios.post(url, {}, { withCredentials: true });
-      return result.data.logout;
-    } catch {
-      return true;
+      const result = await httpClient.post<Member | { member: Member }>("/member/login", input);
+      return unwrapAuthMember(result.data);
+    } catch (err) {
+      console.log("Error, login:", err);
+      throw err;
     }
   }
 
-  /** Always succeeds from the user's point of view (no account enumeration) */
+  public async googleLogin(credential: string): Promise<Member> {
+    try {
+      const result = await httpClient.post<Member | { member: Member }>("/member/google-login", {
+        credential,
+      });
+      return unwrapAuthMember(result.data);
+    } catch (err) {
+      console.log("Error, googleLogin:", err);
+      throw err;
+    }
+  }
+
+  public async logout(): Promise<void> {
+    try {
+      await httpClient.post("/member/logout", {});
+    } catch (err) {
+      console.log("Error, logout:", err);
+      throw err;
+    }
+  }
+
   public async forgotPassword(memberEmail: string): Promise<void> {
-    await axios.post(`${this.path}/member/password/forgot`, { memberEmail }, { withCredentials: true });
+    await httpClient.post("/member/password/forgot", { memberEmail });
   }
 
   public async resetPassword(token: string, memberPassword: string): Promise<void> {
-    await axios.post(`${this.path}/member/password/reset`, { token, memberPassword }, { withCredentials: true });
+    await httpClient.post("/member/password/reset", { token, memberPassword });
   }
-
-
 }
 
+export const memberService = new MemberService();
 export default MemberService;

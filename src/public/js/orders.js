@@ -10,7 +10,7 @@ $(document).ready(function () {
     filterOrdersTable();
   });
 
-  // 2. Status Filter Tabs (ALL, PAUSE, PROCESS, FINISH)
+  // 2. Status Filter Tabs (ALL or one order status)
   $(".order-status-filter-btn").on("click", function () {
     $(".order-status-filter-btn").removeClass("active");
     $(this).addClass("active");
@@ -45,7 +45,7 @@ $(document).ready(function () {
     });
   }
 
-  // 3. 1-Click Status Transitions (PAUSE -> PROCESS -> FINISH)
+  // 3. 1-Click Status Transitions (PENDING_PAYMENT -> PAID -> PROCESSING -> ... see orderRules.ts)
   $(document).on("click", ".status-step-btn", function () {
     const btn = $(this);
     const orderId = btn.data("id");
@@ -67,6 +67,36 @@ $(document).ready(function () {
         alert(err.response?.data?.message || "Failed to update order fulfillment status!");
         console.error(err);
         btn.prop("disabled", false);
+      });
+  });
+
+  // 3b. Mark Shipped: asks for courier + tracking number, which the customer receives by email
+  $(document).on("click", ".ship-order-btn", function () {
+    $("#shipOrderId").val($(this).data("id"));
+    $("#shipOrderNumber").text($(this).data("display-id"));
+    $("#shipOrderForm")[0].reset();
+    $("#shipOrderError").addClass("d-none").text("");
+    new bootstrap.Modal(document.getElementById("shipOrderModal")).show();
+  });
+
+  $("#shipOrderForm").on("submit", function (e) {
+    e.preventDefault();
+    const submit = $("#shipOrderSubmit");
+    submit.prop("disabled", true);
+    axios
+      .post("/admin/order/edit", {
+        orderId: $("#shipOrderId").val(),
+        orderStatus: "SHIPPED",
+        shipment: {
+          carrier: $("#shipCarrier").val().trim(),
+          trackingNumber: $("#shipTrackingNumber").val().trim(),
+          trackingUrl: $("#shipTrackingUrl").val().trim(),
+        },
+      })
+      .then(() => window.location.reload())
+      .catch((err) => {
+        $("#shipOrderError").removeClass("d-none").text(err.response?.data?.message || "Could not mark the order as shipped.");
+        submit.prop("disabled", false);
       });
   });
 

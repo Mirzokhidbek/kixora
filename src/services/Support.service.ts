@@ -3,6 +3,7 @@ import SupportMessageModel from "../models/SupportMessage.model";
 import SubscriberModel from "../models/Subscriber.model";
 import Errors, { HTTPCode, Message } from "../libs/Errors";
 import { env, shapeIntoMongooseObjectId } from "../libs/config";
+import { safeEqual } from "../libs/crypto";
 import { mailer } from "../libs/mailer";
 import { logger } from "../libs/logger";
 
@@ -45,8 +46,7 @@ class SupportService {
 
   public async unsubscribe(email: string, token: string) {
     const expected = unsubscribeToken(email);
-    const valid = token.length === expected.length && crypto.timingSafeEqual(Buffer.from(token), Buffer.from(expected));
-    if (!valid) throw new Errors(HTTPCode.BAD_REQUEST, Message.INVALID_TOKEN);
+    if (!safeEqual(token, expected)) throw new Errors(HTTPCode.BAD_REQUEST, Message.INVALID_TOKEN);
     await this.subscriberModel.updateOne({ email }, { $set: { unsubscribedAt: new Date() } }).exec();
     return { unsubscribed: true };
   }
@@ -79,7 +79,10 @@ class SupportService {
       .sort({ createdAt: -1 })
       .lean<{ email: string; createdAt: Date }[]>()
       .exec();
-    const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const esc = (v: string) => {
+      const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
     const lines = rows.map((r) =>
       [
         esc(r.email),

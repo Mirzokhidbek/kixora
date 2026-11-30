@@ -7,6 +7,7 @@ import { AUTH_TIMER, env } from "../libs/config";
 import { Member } from "../libs/types/member";
 import AccountService from "../services/Account.service";
 import {
+  changePasswordSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
   googleLoginSchema,
@@ -26,10 +27,15 @@ const authCookieOptions: CookieOptions = {
   secure: env.isProduction, // HTTPS only in production
 };
 
-/** Issues the JWT as an httpOnly cookie and returns the member */
-async function sendAuthResponse(res: Response, member: Member, status: HTTPCode) {
+/** Issues the JWT as an httpOnly cookie */
+async function setAuthCookie(res: Response, member: Member) {
   const token = await authService.createToken(member);
   res.cookie("accessToken", token, { ...authCookieOptions, maxAge: AUTH_TIMER * 3600 * 1000 });
+}
+
+/** Issues the JWT as an httpOnly cookie and returns the member */
+async function sendAuthResponse(res: Response, member: Member, status: HTTPCode) {
+  await setAuthCookie(res, member);
   // The token is only in the httpOnly cookie (not in the body), so page scripts can
   // never read it. The SPA reaches the API same-site via the /api proxy (docs/AUDIT.md S-9).
   res.status(status).json({ member });
@@ -91,6 +97,13 @@ const memberController = {
     const input = parse(memberUpdateSchema, req.body);
     const update = req.file ? { ...input, memberImage: storedPath(req.file) } : input;
     res.status(HTTPCode.OK).json(await memberService.updateMember(req.member!, update));
+  },
+
+  changePassword: async (req: Request, res: Response) => {
+    const input = parse(changePasswordSchema, req.body);
+    const member = await memberService.changePassword(req.member!, input);
+    await setAuthCookie(res, member);
+    res.status(HTTPCode.OK).json({ member, changed: true });
   },
 };
 

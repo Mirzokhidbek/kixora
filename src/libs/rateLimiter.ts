@@ -131,6 +131,23 @@ export const orderLimiter = rateLimit({
 
 
 /**
+ * 5b. Promo code checks
+ * Slows down guessing codes one after another.
+ */
+export const couponLimiter = rateLimit({
+  ...redisStore("couponLimiter"),
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: isProduction ? 20 : 200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req: Request) => isLocalhost(req),
+  message: {
+    code: 429,
+    message: "Too many promo code attempts. Please try again later.",
+  },
+});
+
+/**
  * 6. Likes & Reviews Limiter
  * Stops scripted like-flipping and review spam.
  */

@@ -18,7 +18,7 @@ import {
 import ProductService from "../../services/ProductService";
 import { useGlobals } from "../../hooks/useGlobals";
 import { getImageUrl } from "../../../lib/config";
-import { sweetErrorAlert, sweetTopSmallSuccessAlert } from "../../../lib/sweetAlert";
+import { sweetConfirmAlert, sweetErrorAlert, sweetTopSmallSuccessAlert } from "../../../lib/sweetAlert";
 import type { MyReviewState, ProductReview, ReviewSummary } from "../../../lib/types/review";
 
 const PAGE_SIZE = 5;
@@ -47,6 +47,7 @@ export function ProductReviews({ productId, onSummaryChange }: ProductReviewsPro
   const [rating, setRating] = useState<number | null>(5);
   const [comment, setComment] = useState("");
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const loadPage = useCallback(
     async (nextPage: number) => {
@@ -109,7 +110,14 @@ export function ProductReviews({ productId, onSummaryChange }: ProductReviewsPro
   };
 
   const handleDelete = async () => {
-    if (!window.confirm("Delete your review?")) return;
+    if (deleting) return;
+    const confirmed = await sweetConfirmAlert(
+      "Delete your review?",
+      "This permanently removes your review from this product.",
+      "Delete review"
+    );
+    if (!confirmed) return;
+    setDeleting(true);
     try {
       await productService.deleteMyReview(productId);
       setComment("");
@@ -117,6 +125,8 @@ export function ProductReviews({ productId, onSummaryChange }: ProductReviewsPro
       await Promise.all([loadMine(), loadPage(1)]);
     } catch (err: any) {
       sweetErrorAlert(err?.response?.data?.message || "Could not delete your review.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -140,11 +150,11 @@ export function ProductReviews({ productId, onSummaryChange }: ProductReviewsPro
           <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1 }}>
             <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>Your review</Typography>
             <Box sx={{ display: "flex", gap: 1 }}>
-              <Button size="small" onClick={() => setEditing(true)} sx={{ fontWeight: 700, color: "#111827" }}>
+              <Button size="small" onClick={() => setEditing(true)} disabled={deleting} sx={{ fontWeight: 700, color: "#111827" }}>
                 Edit
               </Button>
-              <Button size="small" color="error" onClick={handleDelete} sx={{ fontWeight: 700 }}>
-                Delete
+              <Button size="small" color="error" onClick={handleDelete} disabled={deleting} sx={{ fontWeight: 700 }}>
+                {deleting ? "Deleting..." : "Delete"}
               </Button>
             </Box>
           </Box>

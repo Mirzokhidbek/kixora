@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env*
+.git/
+.github/
+.DS_Store
+*.log
+npm-debug.log*
+coverage/
+ai-agent/
+kixora-client/
+deploy/
+docs/
+uploads/*
+!uploads/.gitkeep

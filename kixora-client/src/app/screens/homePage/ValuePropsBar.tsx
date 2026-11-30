@@ -11,6 +11,7 @@ import GppGoodOutlinedIcon from "@mui/icons-material/GppGoodOutlined";
 import CachedOutlinedIcon from "@mui/icons-material/CachedOutlined";
 import HeadsetMicOutlinedIcon from "@mui/icons-material/HeadsetMicOutlined";
 import { STORE_INFO } from "../../../lib/storeInfo";
+import { HoverTilt3D } from "../../components/motion/HoverTilt3D";
 
 export function ValuePropsBar() {
   const perks = [
@@ -37,70 +38,94 @@ export function ValuePropsBar() {
   ];
 
   return (
-    <Box sx={{ py: { xs: 4, md: 5 }, bgcolor: "#ffffff", borderTop: "1px solid #F3F4F6", borderBottom: "1px solid #F3F4F6" }}>
+    <Box sx={{ py: { xs: 3, md: 4 }, bgcolor: "#F3F2EE" }}>
       <Container maxWidth="lg">
-        <Grid container spacing={3} sx={{ alignItems: "center" }}>
-          {perks.map((perk, idx) => (
-            <Grid
-              key={idx}
-              size={{ xs: 6, md: 3 }}
-              sx={{
-                borderRight: { md: idx < 3 ? "1px solid #E5E7EB" : "none" },
-                px: { md: 2.5 },
-              }}
-            >
-              <Box
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 1.8,
-                  py: 1,
-                }}
-              >
-                <Box
+        <HoverTilt3D maxTilt={2.8} lift={1.008} borderRadius="22px">
+          <Box
+            sx={{
+              bgcolor: "#FFFFFF",
+              borderRadius: "22px",
+              border: "1px solid rgba(20, 20, 19, 0.07)",
+              p: { xs: 2.5, md: 3 },
+              boxShadow: "0 4px 18px rgba(20, 20, 19, 0.035)",
+            }}
+          >
+            <Grid container spacing={2.5} sx={{ alignItems: "center" }}>
+              {perks.map((perk, idx) => (
+                <Grid
+                  key={idx}
+                  size={{ xs: 6, md: 3 }}
                   sx={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: "50%",
-                    bgcolor: "#F9FAFB",
-                    border: "1px solid #E5E7EB",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
+                    borderRight: { md: idx < 3 ? "1px solid rgba(20, 20, 19, 0.08)" : "none" },
+                    px: { md: 2 },
                   }}
                 >
-                  {perk.icon}
-                </Box>
-                <Box>
-                  <Typography
-                    variant="subtitle2"
+                  <Box
                     sx={{
-                      fontWeight: 800,
-                      color: "#111827",
-                      fontSize: "0.88rem",
-                      lineHeight: 1.25,
-                      mb: 0.2,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 1.6,
+                      py: 0.5,
+                      borderRadius: "14px",
+                      transition: "transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
+                      "&:hover": {
+                        transform: "translateY(-2px)",
+                        "& .perk-icon-orb": {
+                          bgcolor: "#141413",
+                          color: "#FFFFFF",
+                          transform: "rotate(-6deg) scale(1.06)",
+                          "& svg": { color: "#FFFFFF" },
+                        },
+                      },
                     }}
                   >
-                    {perk.title}
-                  </Typography>
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      color: "#6B7280",
-                      fontSize: "0.78rem",
-                      display: "block",
-                      lineHeight: 1.2,
-                    }}
-                  >
-                    {perk.desc}
-                  </Typography>
-                </Box>
-              </Box>
+                    <Box
+                      className="perk-icon-orb"
+                      sx={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: "50%",
+                        bgcolor: "#F3F2EE",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                        transition: "all 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
+                      }}
+                    >
+                      {perk.icon}
+                    </Box>
+                    <Box>
+                      <Typography
+                        variant="subtitle2"
+                        sx={{
+                          fontWeight: 700,
+                          color: "#141413",
+                          fontSize: "0.88rem",
+                          lineHeight: 1.25,
+                          mb: 0.2,
+                        }}
+                      >
+                        {perk.title}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          color: "#6F6D66",
+                          fontSize: "0.76rem",
+                          display: "block",
+                          lineHeight: 1.25,
+                        }}
+                      >
+                        {perk.desc}
+                      </Typography>
+                    </Box>
+                  </Box>
+                </Grid>
+              ))}
             </Grid>
-          ))}
-        </Grid>
+          </Box>
+        </HoverTilt3D>
       </Container>
     </Box>
   );

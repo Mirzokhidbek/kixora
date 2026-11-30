@@ -1,21 +1,19 @@
-import axios from "axios";
-import { serverApi } from "../../lib/config";
+import { httpClient } from "../../lib/api/httpClient";
 
 /** Help-page contact form and newsletter (stored on the server, visible in the admin inbox) */
-class SupportService {
-  private readonly path = serverApi;
-
+export class SupportService {
   public async sendMessage(input: { name: string; contact: string; message: string }): Promise<void> {
-    await axios.post(`${this.path}/support/message`, input, { withCredentials: true });
+    await httpClient.post("/support/message", input);
   }
 
   public async subscribe(email: string): Promise<void> {
-    await axios.post(`${this.path}/newsletter/subscribe`, { email }, { withCredentials: true });
+    await httpClient.post("/newsletter/subscribe", { email });
   }
 
   public async unsubscribe(email: string, token: string): Promise<void> {
-    await axios.post(`${this.path}/newsletter/unsubscribe`, { email, token }, { withCredentials: true });
+    await httpClient.post("/newsletter/unsubscribe", { email, token });
   }
 }
 
+export const supportService = new SupportService();
 export default SupportService;

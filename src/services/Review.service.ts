@@ -12,6 +12,7 @@ import Errors, { HTTPCode, Message } from "../libs/Errors";
 import { shapeIntoMongooseObjectId } from "../libs/config";
 import { z } from "zod";
 import { reviewSaveSchema } from "../libs/validation";
+import defaultCatalogSync, { CatalogSyncService } from "./CatalogSync.service";
 
 type ReviewInput = z.infer<typeof reviewSaveSchema>;
 
@@ -30,11 +31,16 @@ class ReviewService {
   private readonly productModel = ProductModel;
   private readonly orderModel = OrderModel;
   private readonly orderItemModel = OrderItemModel;
+  private readonly catalogSync: CatalogSyncService;
 
-  /** Verified buyer = has a FINISHED (received) order containing this product */
+  constructor(catalogSync: CatalogSyncService = defaultCatalogSync) {
+    this.catalogSync = catalogSync;
+  }
+
+  /** Verified buyer = has a DELIVERED (received) order containing this product */
   public async hasPurchased(memberId: Types.ObjectId, productId: Types.ObjectId): Promise<boolean> {
     const finishedOrderIds = await this.orderModel
-      .find({ memberId, orderStatus: OrderStatus.FINISH })
+      .find({ memberId, orderStatus: OrderStatus.DELIVERED })
       .distinct("_id")
       .exec();
     if (!finishedOrderIds.length) return false;
@@ -187,10 +193,16 @@ class ReviewService {
     return { ratingAvg: reviewCount ? Math.round((sum / reviewCount) * 10) / 10 : 0, reviewCount, distribution };
   }
 
-  /** Keeps Product.ratingAvg / reviewCount in sync with VISIBLE reviews */
+  /** Keeps Product.ratingAvg / reviewCount in sync with VISIBLE reviews and notifies catalog sync */
   private async recomputeRating(productId: Types.ObjectId): Promise<void> {
     const { ratingAvg, reviewCount } = await this.getSummary(productId);
-    await this.productModel.updateOne({ _id: productId }, { $set: { ratingAvg, reviewCount } }).exec();
+    const updatedProduct = await this.productModel
+      .findByIdAndUpdate(productId, { $set: { ratingAvg, reviewCount } }, { new: true })
+      .lean()
+      .exec();
+    if (updatedProduct) {
+      this.catalogSync.notifyCatalogChanged(updatedProduct);
+    }
   }
 }
 

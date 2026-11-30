@@ -1,4 +1,4 @@
-import { Box, Typography, Card, CardContent, Button, Avatar, Chip, Stack, Divider } from "@mui/material";
+import { Box, Typography, Card, CardContent, Button, Chip, Divider } from "@mui/material";
 import PauseCircleFilledIcon from "@mui/icons-material/PauseCircleFilled";
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import PaymentIcon from "@mui/icons-material/Payment";
@@ -8,17 +8,18 @@ import PaymentService, { type PaymentConfig } from "../../services/PaymentServic
 import { sweetErrorAlert, sweetTopSmallSuccessAlert } from "../../../lib/sweetAlert";
 
 import { retrievePausedOrders } from "./selector";
-import { getImageUrl } from "../../../lib/config";
-import type { Order, OrderItem } from "../../../lib/types/order";
+import type { Order } from "../../../lib/types/order";
 import { OrderStatus } from "../../../lib/enums/common.enum";
 import OrderService from "../../services/OrderService";
 import { useGlobals } from "../../hooks/useGlobals";
+import { OrderItemRows } from "./OrderItemRows";
 
 export function PausedOrders() {
   const pausedOrders = useSelector(retrievePausedOrders);
   const { setOrderBuilder } = useGlobals();
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   useEffect(() => {
     new PaymentService().getConfig().then(setPaymentConfig).catch(() => setPaymentConfig(null));
@@ -26,11 +27,15 @@ export function PausedOrders() {
 
   /** Customers may only cancel an unpaid order; paying goes through PaymentService */
   const handleCancelOrder = async (orderId: string) => {
+    if (cancellingId || payingId) return;
+    setCancellingId(orderId);
     try {
-      await new OrderService().updateOrder({ orderId, orderStatus: OrderStatus.DELETE });
+      await new OrderService().updateOrder({ orderId, orderStatus: OrderStatus.CANCELLED });
       setOrderBuilder(new Date());
     } catch (err: any) {
       sweetErrorAlert(err?.response?.data?.message || "Could not cancel the order.");
+    } finally {
+      setCancellingId(null);
     }
   };
 
@@ -115,50 +120,7 @@ export function PausedOrders() {
           </Box>
 
           <CardContent sx={{ p: 3.5 }}>
-            <Stack spacing={1.5} sx={{ mb: 2.5 }}>
-              {order.orderItems?.map((item: OrderItem, idx: number) => {
-                const product = order.productData?.[idx];
-                return (
-                  <Box
-                    key={item._id || idx}
-                    sx={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      bgcolor: "#f9fafb",
-                      p: 1.8,
-                      borderRadius: "12px",
-                      border: "1px solid #f3f4f6",
-                    }}
-                  >
-                    <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-                      <Avatar
-                        src={getImageUrl(product?.productImages?.[0])}
-                        variant="rounded"
-                        sx={{
-                          width: 52,
-                          height: 52,
-                          borderRadius: "10px",
-                          border: "1px solid #e5e7eb",
-                          bgcolor: "#ffffff",
-                        }}
-                      />
-                      <div>
-                        <Typography variant="body2" sx={{ fontWeight: 800, color: "#111827" }}>
-                          {product?.productName || "KIXORA Footwear Model"}
-                        </Typography>
-                        <Typography variant="caption" sx={{ color: "#6b7280" }}>
-                          Qty: {item.itemQuantity}x &bull; Unit Price: ${item.itemPrice?.toFixed(2)}
-                        </Typography>
-                      </div>
-                    </Box>
-                    <Typography variant="subtitle2" sx={{ fontWeight: 900, color: "#111827" }}>
-                      ${((item.itemPrice || 0) * (item.itemQuantity || 1)).toFixed(2)}
-                    </Typography>
-                  </Box>
-                );
-              })}
-            </Stack>
+            <OrderItemRows order={order} showUnitPrice />
 
             <Divider sx={{ my: 2 }} />
 
@@ -174,10 +136,11 @@ export function PausedOrders() {
               <Button
                 color="error"
                 startIcon={<DeleteOutlinedIcon />}
+                disabled={cancellingId === order._id || payingId === order._id}
                 onClick={() => handleCancelOrder(order._id)}
                 sx={{ fontWeight: 700, textTransform: "none" }}
               >
-                Cancel Order
+                {cancellingId === order._id ? "Cancelling..." : "Cancel Order"}
               </Button>
 
               {!canTestPay ? (

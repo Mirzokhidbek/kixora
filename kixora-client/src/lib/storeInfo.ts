@@ -1,14 +1,19 @@
-import { FREE_DELIVERY_THRESHOLD } from "./pricing";
+import { getCachedStoreRules } from "../app/hooks/useStoreRules";
 
 /**
  * Customer-facing store promises in one place.
- * Store owner: confirm these match your real policy before going live.
+ * Dynamically synchronized with Express BFF GET /store/rules with immediate offline defaults.
  */
 export const STORE_INFO = {
-  freeDeliveryFrom: FREE_DELIVERY_THRESHOLD,
-  /** Days a customer may return unworn shoes (owner to confirm) */
-  returnDays: 30,
-  /** How payments work today (no online card payments yet) */
+  get freeDeliveryFrom(): number {
+    return getCachedStoreRules().freeDeliveryThreshold;
+  },
+  get deliveryFee(): number {
+    return getCachedStoreRules().deliveryFee;
+  },
+  get returnDays(): number {
+    return getCachedStoreRules().returnDays;
+  },
   paymentNote: "Pay on delivery or by bank transfer",
   supportNote: "Write to us from the Help page",
 };

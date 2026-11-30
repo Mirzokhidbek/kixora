@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import Errors from "../src/libs/Errors";
 import {
+  aiChatSchema,
+  aiConfirmSchema,
   memberUpdateSchema,
   orderCreateSchema,
   parse,
@@ -81,4 +83,100 @@ test("escapeRegex neutralises catastrophic patterns", () => {
 test("malformed ObjectIds become 400 instead of crashing", () => {
   assert.throws(() => shapeIntoMongooseObjectId("not-an-id"), (e: Errors) => e.code === 400);
   assert.equal(String(shapeIntoMongooseObjectId(ID)), ID);
+});
+
+test("product listing: accepts optional minPrice and maxPrice", () => {
+  const out = parse(productInquirySchema, { minPrice: "50", maxPrice: "150" });
+  assert.equal(out.minPrice, 50);
+  assert.equal(out.maxPrice, 150);
+});
+
+test("aiChatSchema: validates message, sessionId, and optional cart", () => {
+  const out = parse(aiChatSchema, {
+    message: "Nike bormi?",
+    sessionId: "sess_1",
+    cartSnapshot: [{ productId: ID, quantity: 1 }],
+  });
+  assert.equal(out.message, "Nike bormi?");
+  assert.equal(out.sessionId, "sess_1");
+  assert.equal(out.cartSnapshot?.length, 1);
+});
+
+test("aiChatSchema: validates optional multimodal image_base64 and image_mime_type", () => {
+  const validB64 = Buffer.from("kixora-shoe-photo").toString("base64");
+  const out = parse(aiChatSchema, {
+    message: "Find shoes similar to this photo",
+    sessionId: "sess_img_1",
+    image_base64: validB64,
+    image_mime_type: "image/jpeg",
+  });
+  assert.equal(out.image_base64, validB64);
+  assert.equal(out.image_mime_type, "image/jpeg");
+
+  // Strips allowed data URL prefix cleanly
+  const outDataUrl = parse(aiChatSchema, {
+    message: "Find shoes similar to this photo",
+    sessionId: "sess_img_2",
+    image_base64: `data:image/png;base64,${validB64}`,
+    image_mime_type: "image/png",
+  });
+  assert.equal(outDataUrl.image_base64, validB64);
+
+  // Missing image_mime_type when image_base64 is provided -> 400
+  assert.throws(
+    () =>
+      parse(aiChatSchema, {
+        message: "Find shoes",
+        sessionId: "sess_img_3",
+        image_base64: validB64,
+      }),
+    Errors
+  );
+
+  // Invalid MIME type -> 400
+  assert.throws(
+    () =>
+      parse(aiChatSchema, {
+        message: "Find shoes",
+        sessionId: "sess_img_4",
+        image_base64: validB64,
+        image_mime_type: "image/svg+xml",
+      }),
+    Errors
+  );
+
+  // Oversized base64 payload (> 1,500,000 chars) -> 400
+  assert.throws(
+    () =>
+      parse(aiChatSchema, {
+        message: "Find shoes",
+        sessionId: "sess_img_5",
+        image_base64: "A".repeat(1_500_004),
+        image_mime_type: "image/webp",
+      }),
+    Errors
+  );
+
+  // Corrupted/non-base64 payload -> 400
+  assert.throws(
+    () =>
+      parse(aiChatSchema, {
+        message: "Find shoes",
+        sessionId: "sess_img_6",
+        image_base64: "not!valid*base64",
+        image_mime_type: "image/jpeg",
+      }),
+    Errors
+  );
+});
+
+test("aiConfirmSchema: validates threadId, idempotencyKey, and approved", () => {
+  const out = parse(aiConfirmSchema, {
+    threadId: "member:u1:s1",
+    idempotencyKey: "create_abc123",
+    approved: true,
+  });
+  assert.equal(out.threadId, "member:u1:s1");
+  assert.equal(out.idempotencyKey, "create_abc123");
+  assert.equal(out.approved, true);
 });

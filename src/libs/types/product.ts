@@ -6,12 +6,16 @@ import {
   ProductVolume,
 } from "../enums/product.enum";
 
+import type { ProductVariant } from "../productVariants";
+
 export interface Product {
   _id: Types.ObjectId;
   productStatus: ProductStatus;
   productCollection: ProductCollection;
   productName: string;
   productPrice: number;
+  productCompareAtPrice?: number | null;
+  productVariants?: ProductVariant[];
   productLeftCount: number;
   productSizeStock?: { size: number; count: number }[];
   productSizes: number[];
@@ -71,6 +75,8 @@ export interface ProductInquiry {
   search?: string;
   size?: number;
   color?: string;
+  minPrice?: number;
+  maxPrice?: number;
 }
 
 export interface ProductDashboardMetrics {

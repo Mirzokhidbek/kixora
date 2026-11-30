@@ -1,99 +1,119 @@
 import { createTheme, responsiveFontSizes } from "@mui/material/styles";
 
+export const KX_TOKENS = {
+  bg: "#F3F2EE",
+  bgSoft: "#EBE9E3",
+  surface: "#FFFFFF",
+  well: "#ECEAE3",
+  ink: "#141413",
+  muted: "#6F6D66",
+  subtle: "#96938A",
+  border: "rgba(20, 20, 19, 0.08)",
+  borderStrong: "rgba(20, 20, 19, 0.16)",
+  accent: "#F0522A",
+  accentHover: "#DC411A",
+  accentSoft: "rgba(240, 82, 42, 0.10)",
+  success: "#15803D",
+};
+
 let customTheme = createTheme({
   palette: {
     mode: "light",
     primary: {
-      main: "#000000",
-      light: "#1f2937",
-      dark: "#000000",
-      contrastText: "#ffffff",
+      main: KX_TOKENS.ink,
+      light: "#2A2A27",
+      dark: "#090908",
+      contrastText: "#FFFFFF",
     },
     secondary: {
-      main: "#ff4655",
-      light: "#ff6b77",
-      dark: "#e02d3c",
-      contrastText: "#ffffff",
+      main: KX_TOKENS.accent,
+      light: "#FF6F4B",
+      dark: KX_TOKENS.accentHover,
+      contrastText: "#FFFFFF",
     },
     background: {
-      default: "#ffffff",
-      paper: "#ffffff",
+      default: KX_TOKENS.bg,
+      paper: KX_TOKENS.surface,
     },
     text: {
-      primary: "#111827",
-      secondary: "#6b7280",
+      primary: KX_TOKENS.ink,
+      secondary: KX_TOKENS.muted,
     },
-    divider: "#e5e7eb",
+    divider: KX_TOKENS.border,
   },
   typography: {
-    fontFamily: ['"Inter"', '"Plus Jakarta Sans"', '"Outfit"', "sans-serif"].join(","),
+    fontFamily: ['"Plus Jakarta Sans"', '"Inter"', "sans-serif"].join(","),
     h1: {
-      fontFamily: ['"Outfit"', '"Inter"', "sans-serif"].join(","),
-      fontWeight: 900,
-      letterSpacing: "-0.03em",
-      color: "#111827",
+      fontFamily: ['"Outfit"', '"Plus Jakarta Sans"', "sans-serif"].join(","),
+      fontWeight: 700,
+      letterSpacing: "-0.035em",
+      color: KX_TOKENS.ink,
     },
     h2: {
-      fontFamily: ['"Outfit"', '"Inter"', "sans-serif"].join(","),
-      fontWeight: 800,
-      letterSpacing: "-0.02em",
-      color: "#111827",
+      fontFamily: ['"Outfit"', '"Plus Jakarta Sans"', "sans-serif"].join(","),
+      fontWeight: 700,
+      letterSpacing: "-0.03em",
+      color: KX_TOKENS.ink,
     },
     h3: {
-      fontFamily: ['"Outfit"', '"Inter"', "sans-serif"].join(","),
-      fontWeight: 800,
-      letterSpacing: "-0.02em",
-      color: "#111827",
+      fontFamily: ['"Outfit"', '"Plus Jakarta Sans"', "sans-serif"].join(","),
+      fontWeight: 700,
+      letterSpacing: "-0.025em",
+      color: KX_TOKENS.ink,
     },
     h4: {
-      fontFamily: ['"Outfit"', '"Inter"', "sans-serif"].join(","),
+      fontFamily: ['"Outfit"', '"Plus Jakarta Sans"', "sans-serif"].join(","),
       fontWeight: 700,
-      color: "#111827",
+      letterSpacing: "-0.02em",
+      color: KX_TOKENS.ink,
     },
     h5: {
+      fontFamily: ['"Outfit"', '"Plus Jakarta Sans"', "sans-serif"].join(","),
       fontWeight: 700,
-      color: "#111827",
+      color: KX_TOKENS.ink,
     },
     h6: {
+      fontFamily: ['"Outfit"', '"Plus Jakarta Sans"', "sans-serif"].join(","),
       fontWeight: 700,
-      color: "#111827",
+      color: KX_TOKENS.ink,
     },
     button: {
-      fontFamily: ['"Inter"', "sans-serif"].join(","),
-      fontWeight: 700,
+      fontFamily: ['"Plus Jakarta Sans"', "sans-serif"].join(","),
+      fontWeight: 600,
       textTransform: "none",
-      letterSpacing: "0.01em",
+      letterSpacing: "0.005em",
     },
   },
   shape: {
-    borderRadius: 12,
+    borderRadius: 10,
   },
   components: {
     MuiButton: {
       styleOverrides: {
         root: {
           borderRadius: 9999,
-          padding: "10px 24px",
-          transition: "all 0.2s ease-in-out",
+          padding: "10px 22px",
+          transition: "all 0.22s cubic-bezier(0.22, 1, 0.36, 1)",
           boxShadow: "none",
           "&:hover": {
-            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.15)",
+            boxShadow: "0 6px 18px rgba(20, 20, 19, 0.10)",
           },
         },
         contained: {
           fontWeight: 700,
-          backgroundColor: "#000000",
-          color: "#ffffff",
+          backgroundColor: KX_TOKENS.ink,
+          color: "#FFFFFF",
           "&:hover": {
-            backgroundColor: "#1f2937",
+            backgroundColor: "#292926",
           },
         },
         outlined: {
-          borderColor: "#e5e7eb",
-          color: "#111827",
+          borderColor: KX_TOKENS.borderStrong,
+          color: KX_TOKENS.ink,
+          backgroundColor: "#FFFFFF",
           "&:hover": {
-            borderColor: "#111827",
-            backgroundColor: "#f9fafb",
+            borderColor: KX_TOKENS.ink,
+            backgroundColor: "#FAF9F6",
           },
         },
       },
@@ -101,13 +121,14 @@ let customTheme = createTheme({
     MuiCard: {
       styleOverrides: {
         root: {
-          borderRadius: 16,
-          boxShadow: "none",
-          border: "1px solid #e5e7eb",
-          transition: "all 0.25s ease",
+          borderRadius: 20,
+          boxShadow: "0 2px 10px rgba(20, 20, 19, 0.03)",
+          border: `1px solid ${KX_TOKENS.border}`,
+          backgroundColor: KX_TOKENS.surface,
+          transition: "all 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
           "&:hover": {
-            borderColor: "#d1d5db",
-            boxShadow: "0 10px 25px rgba(0, 0, 0, 0.05)",
+            borderColor: KX_TOKENS.borderStrong,
+            boxShadow: "0 14px 32px rgba(20, 20, 19, 0.07)",
           },
         },
       },
@@ -115,8 +136,8 @@ let customTheme = createTheme({
     MuiChip: {
       styleOverrides: {
         root: {
-          borderRadius: 8,
-          fontWeight: 700,
+          borderRadius: 9999,
+          fontWeight: 600,
         },
       },
     },

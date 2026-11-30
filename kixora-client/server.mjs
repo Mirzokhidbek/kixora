@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), "dist");
 const PORT = Number(process.env.PORT) || 8080;
 const PROXY_SECRET = process.env.PROXY_SECRET || "";
-const API_ORIGIN = (process.env.API_ORIGIN || "https://burak-backend-production.up.railway.app").replace(/\/+$/, "");
+const API_ORIGIN = (process.env.API_ORIGIN || "http://localhost:3001").replace(/\/+$/, "");
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -42,8 +42,15 @@ const TYPES = {
 // hop-by-hop headers must not be forwarded by a proxy
 const HOP_BY_HOP = new Set(["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-authorization", "te", "trailer", "host", "content-length"]);
 
+const matchesPrefix = (url, prefix) => url === prefix || url.startsWith(prefix + "/") || url.startsWith(prefix + "?");
+const isApiPath = (url) => matchesPrefix(url, "/api");
+// The EJS admin panel and the static files it loads live on the backend
+const ADMIN_PREFIXES = ["/admin", "/css", "/js", "/uploads"];
+const isAdminPath = (url) => ADMIN_PREFIXES.some((p) => matchesPrefix(url, p));
+
 async function proxy(req, res) {
-  const target = API_ORIGIN + req.url.replace(/^\/api/, "");
+  // /api/* drops its prefix; admin panel paths are forwarded unchanged
+  const target = API_ORIGIN + (isApiPath(req.url) ? req.url.replace(/^\/api/, "") : req.url);
   const headers = {};
   for (const [k, v] of Object.entries(req.headers)) if (!HOP_BY_HOP.has(k)) headers[k] = v;
   // The real visitor IP for the backend's rate limits. It is only trusted when
@@ -102,7 +109,7 @@ function serveStatic(req, res) {
 
 http
   .createServer((req, res) => {
-    if (req.url === "/api" || req.url.startsWith("/api/")) return proxy(req, res);
+    if (isApiPath(req.url) || isAdminPath(req.url)) return proxy(req, res);
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405).end();
       return;

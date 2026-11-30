@@ -26,6 +26,29 @@ const productSchema = new Schema(
       type: Number,
       required: true,
     },
+    /** "Old price": shown struck through when higher than productPrice (null = no sale) */
+    productCompareAtPrice: {
+      type: Number,
+      min: 0,
+      default: null,
+    },
+    /**
+     * One row per (color, EU size) with its own SKU and stock. When present it is the source of
+     * truth and productColors/productSizes/productSizeStock/productLeftCount are derived from it
+     * (see libs/productVariants.ts).
+     */
+    productVariants: {
+      type: [
+        {
+          _id: false,
+          sku: { type: String, required: true },
+          color: { type: String, required: true },
+          size: { type: Number, required: true },
+          stock: { type: Number, required: true, min: 0 },
+        },
+      ],
+      default: [],
+    },
     productLeftCount: {
       type: Number,
       required: true,
@@ -98,5 +121,6 @@ productSchema.index({ productViews: -1 });
 productSchema.index({ productLikes: -1 });
 productSchema.index({ productSizes: 1 });
 productSchema.index({ productColors: 1 });
+productSchema.index({ "productVariants.sku": 1 });
 
 export default mongoose.model("Product", productSchema);

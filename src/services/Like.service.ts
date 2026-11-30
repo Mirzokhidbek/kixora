@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import ProductLikeModel from "../models/ProductLike.model";
 import ProductModel from "../models/Product.model";
 import { AuthPayload } from "../libs/types/member";
@@ -68,10 +69,47 @@ class LikeService {
     return likes.map((l) => byId.get(String(l.productId))).filter((p): p is Product => Boolean(p));
   }
 
-  /** Merges a guest's local wishlist into the account after sign-in */
+  /** Merges a guest's local wishlist into the account after sign-in using batched queries */
   public async syncLikes(member: AuthPayload, productIds: string[]): Promise<Product[]> {
-    for (const id of [...new Set(productIds)]) {
-      await this.likeProduct(member, id).catch(() => undefined); // skip unknown/removed products
+    const memberId = shapeIntoMongooseObjectId(member._id);
+    const validIds = [...new Set(productIds)]
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .slice(0, MAX_LIKES_RETURNED)
+      .map((id) => shapeIntoMongooseObjectId(id));
+
+    if (validIds.length) {
+      const active = await this.productModel
+        .find({ _id: { $in: validIds }, productStatus: ProductStatus.PROCESS })
+        .select("_id")
+        .lean<{ _id: mongoose.Types.ObjectId }[]>()
+        .exec();
+
+      if (active.length) {
+        const activeIds = active.map((p) => p._id);
+        const existing = await this.likeModel
+          .find({ memberId, productId: { $in: activeIds } })
+          .select("productId")
+          .lean<{ productId: mongoose.Types.ObjectId }[]>()
+          .exec();
+        const existingSet = new Set(existing.map((e) => String(e.productId)));
+        const missingIds = activeIds.filter((id) => !existingSet.has(String(id)));
+
+        if (missingIds.length) {
+          const ops = missingIds.map((productId) => ({
+            updateOne: {
+              filter: { memberId, productId },
+              update: { $setOnInsert: { memberId, productId } },
+              upsert: true,
+            },
+          }));
+          const bulkRes = await this.likeModel.bulkWrite(ops, { ordered: false });
+          const upsertedIndices = Object.keys(bulkRes.upsertedIds || {}).map(Number);
+          const newlyInsertedIds = upsertedIndices.map((idx) => missingIds[idx]).filter(Boolean);
+          if (newlyInsertedIds.length) {
+            await this.productModel.updateMany({ _id: { $in: newlyInsertedIds } }, { $inc: { productLikes: 1 } }).exec();
+          }
+        }
+      }
     }
     return this.getLikedProducts(member);
   }

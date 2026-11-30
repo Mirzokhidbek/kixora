@@ -23,11 +23,14 @@ import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import type { CartItem } from "../../../lib/types/cart";
 import type { Member } from "../../../lib/types/member";
-import type { ShippingInfo } from "../../../lib/types/order";
+import type { CouponPreview, ShippingInfo } from "../../../lib/types/order";
+import OrderService from "../../services/OrderService";
 import { calculateCartTotals } from "../../../lib/pricing";
 import PaymentService, { type PaymentConfig, type PaymentMethod } from "../../services/PaymentService";
 import { ShippingStep } from "./ShippingStep";
-import { formatAddress, validateShipping, type ShippingForm } from "./shipping";
+import { formatAddress, fromSavedAddress, sameAddress, toSavedAddress, validateShipping, type ShippingForm } from "./shipping";
+import { accountService } from "../../services/AccountService";
+import type { SavedAddress } from "../../../lib/types/account";
 import { PaymentStep } from "./PaymentStep";
 import { paymentMethodLabel } from "./payment";
 import { ReviewStep } from "./ReviewStep";
@@ -36,6 +39,8 @@ import { primaryButtonSx } from "./checkoutStyles";
 export interface CheckoutRequest {
   shipping: ShippingInfo;
   paymentMethod: PaymentMethod;
+  /** Promo code the server confirmed for this bag (checked again when the order is created) */
+  couponCode?: string;
 }
 
 interface CheckoutModalProps {
@@ -61,6 +66,26 @@ export function CheckoutModal({ open, onClose, cartItems, member, onConfirmOrder
     postalCode: "",
     note: "",
   });
+  // Address book: the default address fills the form once when checkout opens
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [saveAddress, setSaveAddress] = useState(false);
+  useEffect(() => {
+    if (!open || !member) return;
+    let active = true;
+    accountService
+      .getAddresses()
+      .then((list) => {
+        if (!active) return;
+        setSavedAddresses(list);
+        const preferred = list.find((a) => a.isDefault);
+        if (preferred) setShipping((cur) => (cur.address.trim() && cur.city.trim() ? cur : fromSavedAddress(preferred, cur.note)));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [open, member]);
+
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null);
 
@@ -75,7 +100,23 @@ export function CheckoutModal({ open, onClose, cartItems, member, onConfirmOrder
       .catch(() => setErrorMsg("Could not load payment options. Please try again."));
   }, [open, paymentConfig]);
 
-  const totals = calculateCartTotals(cartItems);
+  // Promo code: checked by the server for this exact bag; if the bag changes the check no longer applies
+  const bagKey = cartItems.map((i) => `${i.cartItemId || i._id}:${i.quantity}`).join("|");
+  const [checkedCoupon, setCheckedCoupon] = useState<{ bagKey: string; preview: CouponPreview } | null>(null);
+  const coupon = checkedCoupon?.bagKey === bagKey ? checkedCoupon.preview : null;
+  const setCoupon = (preview: CouponPreview | null) => setCheckedCoupon(preview ? { bagKey, preview } : null);
+
+  const applyCoupon = async (code: string): Promise<string | null> => {
+    try {
+      setCoupon(await new OrderService().previewCoupon(cartItems, code));
+      return null;
+    } catch (err: any) {
+      setCoupon(null);
+      return err?.response?.data?.message || "This promo code could not be applied.";
+    }
+  };
+
+  const totals = coupon ?? { ...calculateCartTotals(cartItems), discount: 0 };
 
   const handleNext = () => {
     setErrorMsg("");
@@ -101,6 +142,7 @@ export function CheckoutModal({ open, onClose, cartItems, member, onConfirmOrder
     try {
       await onConfirmOrder({
         paymentMethod,
+        couponCode: coupon?.code,
         shipping: {
           recipient: shipping.fullName.trim(),
           phone: shipping.phone.trim(),
@@ -108,6 +150,10 @@ export function CheckoutModal({ open, onClose, cartItems, member, onConfirmOrder
           note: shipping.note.trim() || undefined,
         },
       });
+      // Saving the address is a convenience: a failure (e.g. book full) must not fail the order
+      if (saveAddress && member && !savedAddresses.some((a) => sameAddress(shipping, a))) {
+        accountService.addAddress(toSavedAddress(shipping)).catch(() => undefined);
+      }
       setActiveStep(0);
       onClose();
     } catch (err: any) {
@@ -190,7 +236,15 @@ export function CheckoutModal({ open, onClose, cartItems, member, onConfirmOrder
               {errorMsg}
             </Alert>
           )}
-          {activeStep === 0 && <ShippingStep value={shipping} onChange={setShipping} />}
+          {activeStep === 0 && (
+            <ShippingStep
+              value={shipping}
+              onChange={setShipping}
+              savedAddresses={savedAddresses}
+              saveAddress={saveAddress}
+              onSaveAddressChange={member ? setSaveAddress : undefined}
+            />
+          )}
           {activeStep === 1 && <PaymentStep config={paymentConfig} value={paymentMethod} onChange={setPaymentMethod} />}
           {activeStep === 2 && (
             <ReviewStep
@@ -199,6 +253,9 @@ export function CheckoutModal({ open, onClose, cartItems, member, onConfirmOrder
               addressLine={formatAddress(shipping)}
               paymentLabel={paymentMethodLabel(paymentMethod)}
               totals={totals}
+              coupon={coupon}
+              onApplyCoupon={applyCoupon}
+              onRemoveCoupon={() => setCoupon(null)}
               onEditShipping={() => setActiveStep(0)}
             />
           )}

@@ -1,5 +1,6 @@
 import mongoose, { Schema } from "mongoose";
 import { MemberStatus, MemberType } from "../libs/enums/member.enum";
+import { ProductCollection } from "../libs/enums/product.enum";
 
 const memberSchema = new Schema(
   {
@@ -39,11 +40,44 @@ const memberSchema = new Schema(
     memberAddress: {
       type: String,
     },
+    /** Saved delivery addresses (address book, max 10); one may be the default */
+    memberAddresses: {
+      type: [
+        {
+          label: { type: String, default: "" },
+          recipient: { type: String, required: true },
+          phone: { type: String, required: true },
+          city: { type: String, required: true },
+          address: { type: String, required: true },
+          postalCode: { type: String, default: "" },
+          isDefault: { type: Boolean, default: false },
+        },
+      ],
+      default: [],
+    },
     memberDesc: {
       type: String,
     },
     memberImage: {
       type: String,
+    },
+    memberPreferredSize: {
+      type: Number,
+      required: false,
+    },
+    memberPreferredCollections: {
+      type: [String],
+      enum: Object.values(ProductCollection),
+      default: undefined,
+    },
+    memberPreferredColors: {
+      type: [String],
+      default: undefined,
+    },
+    /** Explicitly tracks whether the member has a user-chosen local password (false for Google-only accounts) */
+    hasPassword: {
+      type: Boolean,
+      default: undefined,
     },
     /** Admin two-factor auth: TOTP secret, encrypted (libs/crypto.ts), never selected by default */
     adminTotpSecret: {

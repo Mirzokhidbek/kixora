@@ -13,7 +13,7 @@ import { FinishedOrders } from "./FinishedOrders";
 import OrderService from "../../services/OrderService";
 import { setPausedOrders, setProcessOrders, setFinishedOrders } from "./slice";
 import { retrievePausedOrders, retrieveProcessOrders, retrieveFinishedOrders } from "./selector";
-import { OrderStatus } from "../../../lib/enums/common.enum";
+import { ORDER_STATUS_GROUPS, type OrderGroup } from "../../../lib/orderStatus";
 import { useGlobals } from "../../hooks/useGlobals";
 
 interface TabPanelProps {
@@ -78,55 +78,67 @@ export function OrdersPage({ onLoginClick }: OrdersPageProps) {
 
   // "Show more" paging per tab (previously only the latest 10 orders were reachable)
   const PAGE_SIZE = 10;
-  const [pages, setPages] = useState({ PAUSE: 1, PROCESS: 1, FINISH: 1 });
-  const [hasMore, setHasMore] = useState({ PAUSE: false, PROCESS: false, FINISH: false });
+  // Each tab shows a group of statuses (lib/orderStatus.ts): pending / active / history
+  const [pages, setPages] = useState<Record<OrderGroup, number>>({ pending: 1, active: 1, history: 1 });
+  const [hasMore, setHasMore] = useState<Record<OrderGroup, boolean>>({ pending: false, active: false, history: false });
 
   useEffect(() => {
-    if (!authMember) return;
+    if (!authMember) {
+      setPausedOrders([]);
+      setProcessOrders([]);
+      setFinishedOrders([]);
+      setPages({ pending: 1, active: 1, history: 1 });
+      setHasMore({ pending: false, active: false, history: false });
+      return;
+    }
+    let cancelled = false;
     const orderService = new OrderService();
-    setPages({ PAUSE: 1, PROCESS: 1, FINISH: 1 });
-    const load = (status: OrderStatus) => orderService.getMyOrders({ page: 1, limit: PAGE_SIZE, orderStatus: status });
+    setPages({ pending: 1, active: 1, history: 1 });
+    const safeLoad = (group: OrderGroup) =>
+      orderService
+        .getMyOrders({ page: 1, limit: PAGE_SIZE, orderStatus: ORDER_STATUS_GROUPS[group] })
+        .catch((err) => {
+          console.log(`${group} orders error:`, err);
+          return [];
+        });
 
-    load(OrderStatus.PAUSE)
-      .then((data) => {
-        setPausedOrders(data);
-        setHasMore((h) => ({ ...h, PAUSE: data.length === PAGE_SIZE }));
-      })
-      .catch((err) => console.log("Paused orders error:", err));
-
-    load(OrderStatus.PROCESS)
-      .then((data) => {
-        setProcessOrders(data);
-        setHasMore((h) => ({ ...h, PROCESS: data.length === PAGE_SIZE }));
+    Promise.all([safeLoad("pending"), safeLoad("active"), safeLoad("history")]).then(
+      ([pending, active, history]) => {
+        if (cancelled) return;
+        setPausedOrders(pending);
+        setProcessOrders(active);
+        setFinishedOrders(history);
+        setHasMore({
+          pending: pending.length === PAGE_SIZE,
+          active: active.length === PAGE_SIZE,
+          history: history.length === PAGE_SIZE,
+        });
         const params = new URLSearchParams(location.search);
-        if (!params.get("tab") && data.length > 0 && pausedOrders.length === 0) {
+        if (!params.get("tab") && active.length > 0 && pending.length === 0) {
           setTabIndex(1);
         }
-      })
-      .catch((err) => console.log("Process orders error:", err));
+      }
+    );
 
-    load(OrderStatus.FINISH)
-      .then((data) => {
-        setFinishedOrders(data);
-        setHasMore((h) => ({ ...h, FINISH: data.length === PAGE_SIZE }));
-      })
-      .catch((err) => console.log("Finished orders error:", err));
+    return () => {
+      cancelled = true;
+    };
   }, [authMember, orderBuilder, setPausedOrders, setProcessOrders, setFinishedOrders]);
 
-  const loadMore = async (status: "PAUSE" | "PROCESS" | "FINISH") => {
-    const nextPage = pages[status] + 1;
-    const data = await new OrderService().getMyOrders({ page: nextPage, limit: PAGE_SIZE, orderStatus: status as OrderStatus });
-    const current = { PAUSE: pausedOrders, PROCESS: processOrders, FINISH: finishedOrders }[status];
-    const setter = { PAUSE: setPausedOrders, PROCESS: setProcessOrders, FINISH: setFinishedOrders }[status];
+  const loadMore = async (group: OrderGroup) => {
+    const nextPage = pages[group] + 1;
+    const data = await new OrderService().getMyOrders({ page: nextPage, limit: PAGE_SIZE, orderStatus: ORDER_STATUS_GROUPS[group] });
+    const current = { pending: pausedOrders, active: processOrders, history: finishedOrders }[group];
+    const setter = { pending: setPausedOrders, active: setProcessOrders, history: setFinishedOrders }[group];
     setter([...current, ...data]);
-    setPages((p) => ({ ...p, [status]: nextPage }));
-    setHasMore((h) => ({ ...h, [status]: data.length === PAGE_SIZE }));
+    setPages((p) => ({ ...p, [group]: nextPage }));
+    setHasMore((h) => ({ ...h, [group]: data.length === PAGE_SIZE }));
   };
 
-  const showMore = (status: "PAUSE" | "PROCESS" | "FINISH") =>
-    hasMore[status] ? (
+  const showMore = (group: OrderGroup) =>
+    hasMore[group] ? (
       <Box sx={{ textAlign: "center", mt: 3 }}>
-        <Button variant="outlined" onClick={() => loadMore(status)} sx={{ borderRadius: 9999, color: "#111827", borderColor: "#d1d5db", textTransform: "none", fontWeight: 700 }}>
+        <Button variant="outlined" onClick={() => loadMore(group)} sx={{ borderRadius: 9999, color: "#111827", borderColor: "#d1d5db", textTransform: "none", fontWeight: 700 }}>
           Show more orders
         </Button>
       </Box>
@@ -139,7 +151,7 @@ export function OrdersPage({ onLoginClick }: OrdersPageProps) {
   };
 
   return (
-    <Box sx={{ py: 6, minHeight: "85vh", bgcolor: "#fbfbfe" }}>
+    <Box sx={{ py: 6, minHeight: "85vh", bgcolor: "#F3F2EE" }}>
       <Container maxWidth="lg">
         {/* Header Title */}
         <Box sx={{ mb: 4, display: "flex", alignItems: "center", gap: 2 }}>
@@ -239,23 +251,23 @@ export function OrdersPage({ onLoginClick }: OrdersPageProps) {
                 }}
               >
                 <Tab label={`PENDING PAYMENT (${pausedOrders.length})`} />
-                <Tab label={`ACTIVE SHIPMENTS (${processOrders.length})`} />
-                <Tab label={`DELIVERED (${finishedOrders.length})`} />
+                <Tab label={`IN PROGRESS (${processOrders.length})`} />
+                <Tab label={`HISTORY (${finishedOrders.length})`} />
               </Tabs>
             </Box>
 
             {/* Tab Panels */}
             <TabPanel value={tabIndex} index={0}>
               <PausedOrders />
-              {showMore("PAUSE")}
+              {showMore("pending")}
             </TabPanel>
             <TabPanel value={tabIndex} index={1}>
               <ProcessOrders />
-              {showMore("PROCESS")}
+              {showMore("active")}
             </TabPanel>
             <TabPanel value={tabIndex} index={2}>
               <FinishedOrders />
-              {showMore("FINISH")}
+              {showMore("history")}
             </TabPanel>
           </>
         )}

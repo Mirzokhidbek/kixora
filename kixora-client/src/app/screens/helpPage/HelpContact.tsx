@@ -1,36 +1,31 @@
 import { useState } from "react";
-import { Card, Typography, Grid, TextField, Button, Snackbar, Alert } from "@mui/material";
+import { Card, Typography, Grid, TextField, Button } from "@mui/material";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import SupportService from "../../services/SupportService";
+import { sweetErrorAlert, sweetTopSuccessAlert } from "../../../lib/sweetAlert";
 
 export function HelpContact() {
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
   const [message, setMessage] = useState("");
-  const [toastOpen, setToastOpen] = useState(false);
-  const [toastMsg, setToastMsg] = useState("");
-
   const [sending, setSending] = useState(false);
 
-  /** Sends the inquiry to the server (previously it only showed a "sent" message) */
   const handleSubmit = async () => {
     if (!name.trim() || !contact.trim() || message.trim().length < 10) {
-      setToastMsg("Please fill out all fields (message at least 10 characters).");
-      setToastOpen(true);
+      void sweetErrorAlert("Please fill out all fields (message at least 10 characters).");
       return;
     }
     setSending(true);
     try {
       await new SupportService().sendMessage({ name: name.trim(), contact: contact.trim(), message: message.trim() });
-      setToastMsg("Thank you! Your message was received. We will reply to the contact you provided.");
       setName("");
       setContact("");
       setMessage("");
+      void sweetTopSuccessAlert("Thank you! Your message was received.", 3200);
     } catch (err: any) {
-      setToastMsg(err?.response?.data?.message || "Sending failed. Please try again.");
+      void sweetErrorAlert(err?.response?.data?.message || "Sending failed. Please try again.");
     } finally {
       setSending(false);
-      setToastOpen(true);
     }
   };
 
@@ -98,17 +93,6 @@ export function HelpContact() {
           </Button>
         </Grid>
       </Grid>
-
-      <Snackbar
-        open={toastOpen}
-        autoHideDuration={3500}
-        onClose={() => setToastOpen(false)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-      >
-        <Alert severity="success" sx={{ width: "100%", borderRadius: 2, fontWeight: 700 }}>
-          {toastMsg}
-        </Alert>
-      </Snackbar>
     </Card>
   );
 }

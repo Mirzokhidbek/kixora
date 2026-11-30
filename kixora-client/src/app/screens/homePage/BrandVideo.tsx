@@ -3,31 +3,33 @@ import { Box, Container, Typography, IconButton, Dialog, DialogContent } from "@
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import CloseIcon from "@mui/icons-material/Close";
 import VerifiedIcon from "@mui/icons-material/Verified";
+import { HoverTilt3D } from "../../components/motion/HoverTilt3D";
 
 export function BrandVideo() {
   const [open, setOpen] = useState(false);
 
   return (
-    <Box sx={{ py: 8, bgcolor: "#ffffff" }}>
+    <Box sx={{ py: 7, bgcolor: "#F3F2EE" }}>
       <Container maxWidth="lg">
         {/* Section Header */}
-        <Box sx={{ textAlign: "center", mb: 5 }}>
+        <Box sx={{ textAlign: "center", mb: 4.5 }}>
           <Box
             sx={{
               display: "inline-flex",
               alignItems: "center",
               gap: 0.8,
               mb: 1.5,
-              bgcolor: "rgba(0, 0, 0, 0.05)",
+              bgcolor: "#FFFFFF",
+              border: "1px solid rgba(20, 20, 19, 0.08)",
               px: 2,
               py: 0.6,
-              borderRadius: 9999,
+              borderRadius: "9999px",
             }}
           >
-            <VerifiedIcon sx={{ color: "#000000", fontSize: 16 }} />
+            <VerifiedIcon sx={{ color: "#F0522A", fontSize: 15 }} />
             <Typography
               variant="caption"
-              sx={{ color: "#111827", fontWeight: 800, letterSpacing: "0.15em", textTransform: "uppercase" }}
+              sx={{ color: "#141413", fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase" }}
             >
               CRAFTED FOR PERFORMANCE
             </Typography>
@@ -36,8 +38,9 @@ export function BrandVideo() {
           <Typography
             variant="h2"
             sx={{
-              fontWeight: 900,
-              color: "#000000",
+              fontFamily: '"Outfit", sans-serif',
+              fontWeight: 600,
+              color: "#141413",
               fontSize: { xs: "2rem", md: "2.8rem" },
               letterSpacing: "-0.03em",
               mt: 0.5,
@@ -46,34 +49,35 @@ export function BrandVideo() {
             Inside KIXORA Crafting Lab
           </Typography>
 
-          <Typography variant="body1" sx={{ color: "#6b7280", maxWidth: 620, mx: "auto", mt: 1 }}>
+          <Typography variant="body1" sx={{ color: "#6F6D66", maxWidth: 600, mx: "auto", mt: 1 }}>
             Step inside our cutting-edge design studio where carbon aerodynamics, aerospace materials, and street luxury converge.
           </Typography>
         </Box>
 
         {/* Cinematic Video Showcase Container */}
-        <Box
-          sx={{
-            position: "relative",
-            width: "100%",
-            height: { xs: 280, sm: 420, md: 540 },
-            borderRadius: { xs: 4, md: 6 },
-            overflow: "hidden",
-            bgcolor: "#000000",
-            border: "1px solid #1f2937",
-            boxShadow: "0 25px 60px rgba(0, 0, 0, 0.15)",
-            cursor: "pointer",
-            "&:hover .play-btn": {
-              transform: "scale(1.15)",
-              bgcolor: "#ffffff",
-              color: "#000000",
-            },
-            "&:hover .video-bg": {
-              transform: "scale(1.04)",
-            },
-          }}
-          onClick={() => setOpen(true)}
-        >
+        <HoverTilt3D maxTilt={4} lift={1.012} borderRadius="28px">
+          <Box
+            sx={{
+              position: "relative",
+              width: "100%",
+              height: { xs: 280, sm: 420, md: 500 },
+              borderRadius: { xs: "22px", md: "28px" },
+              overflow: "hidden",
+              bgcolor: "#141413",
+              border: "1px solid rgba(20, 20, 19, 0.12)",
+              boxShadow: "0 22px 50px rgba(20, 20, 19, 0.14)",
+              cursor: "pointer",
+              "&:hover .play-btn": {
+                transform: "scale(1.15)",
+                bgcolor: "#ffffff",
+                color: "#000000",
+              },
+              "&:hover .video-bg": {
+                transform: "scale(1.04)",
+              },
+            }}
+            onClick={() => setOpen(true)}
+          >
           {/* Background Cinematic Poster Image */}
           <Box
             className="video-bg"
@@ -175,7 +179,8 @@ export function BrandVideo() {
               </Typography>
             </Box>
           </Box>
-        </Box>
+          </Box>
+        </HoverTilt3D>
 
         {/* Video Player Modal */}
         <Dialog

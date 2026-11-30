@@ -2,7 +2,7 @@
  * AuthModal - login / signup dialog.
  * Layout pieces live in AuthShowcase, LoginForm, SignupForm, GoogleButton and PolicyDialog.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Alert, Box, Dialog, DialogContent, Divider, IconButton, Typography } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
@@ -43,6 +43,23 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
   const [signupPassword, setSignupPassword] = useState<string>("");
 
   const [policyDialog, setPolicyDialog] = useState<PolicyType | null>(null);
+  const finishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (finishTimerRef.current) clearTimeout(finishTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      setLoginPassword("");
+      setSignupPassword("");
+      setErrorMsg("");
+      setSuccessMsg("");
+      setShowPassword(false);
+    }
+  }, [open]);
 
   const resetState = () => {
     setErrorMsg("");
@@ -51,14 +68,20 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
   };
 
   const handleTabSwitch = (tab: "login" | "signup") => {
+    if (loading) return;
     setActiveTab(tab);
     setForgotMode(false);
+    setLoginPassword("");
+    setSignupPassword("");
     resetState();
   };
 
   const finishAuth = (member: Member, message: string) => {
+    setLoginPassword("");
+    setSignupPassword("");
     setSuccessMsg(message);
-    setTimeout(() => {
+    if (finishTimerRef.current) clearTimeout(finishTimerRef.current);
+    finishTimerRef.current = setTimeout(() => {
       onSuccess(member);
       onClose();
       setLoading(false);
@@ -102,21 +125,18 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
     resetState();
     const name = signupFullName.trim();
     const email = signupEmail.trim().toLowerCase();
-    if (!name) return setErrorMsg("Please enter your full name.");
+    if (!name || name.length < 2) return setErrorMsg("Please enter your full name (at least 2 characters).");
     if (!/^\S+@\S+\.\S+$/.test(email)) return setErrorMsg("Please enter a valid email address.");
-    if (signupPassword.length < 6) return setErrorMsg("Password must be at least 6 characters long.");
+    if (signupPassword.trim().length < 6) return setErrorMsg("Password must be at least 6 characters (not blank).");
 
     setLoading(true);
     try {
-      // No phone is sent: it is optional and added later in the profile
-      // (previously every email signup got the same fake "+998901234567")
       const input: MemberInput = { memberNick: name, memberEmail: email, memberPassword: signupPassword };
       const member = await memberService.signup(input);
       finishAuth(member, `Account created! Welcome, ${member?.memberNick || name}!`);
     } catch (err: any) {
       setLoading(false);
       if (err.response?.status === 409) {
-        // only a real duplicate (HTTP 409) means "already registered"
         setErrorMsg(err.response.data?.message || "This account is already registered. Please sign in instead.");
         setLoginEmail(email);
       } else {
@@ -125,13 +145,8 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key !== "Enter" || loading || forgotMode) return;
-    if (activeTab === "login") handleLogin();
-    else handleSignup();
-  };
-
   const handleExplore = () => {
+    if (loading) return;
     onClose();
     navigate("/products");
   };
@@ -156,7 +171,7 @@ export function AuthModal({ open, onClose, onSuccess }: AuthModalProps) {
         },
       }}
     >
-      <DialogContent sx={{ p: 0, overflow: "hidden" }} onKeyDown={handleKeyDown}>
+      <DialogContent sx={{ p: 0, overflow: "hidden" }}>
         <Box sx={{ display: "flex", minHeight: { xs: "auto", md: 470 } }}>
           <AuthShowcase onExplore={handleExplore} />
 

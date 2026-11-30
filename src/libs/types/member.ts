@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { MemberStatus, MemberType } from "../enums/member.enum";
+import { ProductCollection } from "../enums/product.enum";
 
 export interface Member {
   _id: Types.ObjectId;
@@ -12,6 +13,10 @@ export interface Member {
   memberAddress?: string;
   memberDesc?: string;
   memberImage?: string;
+  memberPreferredSize?: number;
+  memberPreferredCollections?: ProductCollection[];
+  memberPreferredColors?: string[];
+  hasPassword?: boolean;
   memberPoints: number;
   googleId?: string;
   passwordChangedAt?: Date;
@@ -69,6 +74,9 @@ export interface MemberUpdateInput {
   memberAddress?: string;
   memberDesc?: string;
   memberImage?: string;
+  memberPreferredSize?: number | null;
+  memberPreferredCollections?: ProductCollection[];
+  memberPreferredColors?: string[];
   memberPoints?: number;
 }
 

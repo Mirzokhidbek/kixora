@@ -14,4 +14,5 @@ export interface CartItem {
   image: string;
   size?: number;
   color?: string;
+  maxQuantity?: number;
 }

@@ -10,25 +10,33 @@ export const POINTS_PER_DOLLARS = 10; // 1 loyalty point per $10 spent
 
 export type OrderActor = "member" | "admin" | "payment";
 
+const S = OrderStatus;
+
 /**
  * Status changes a customer may make on their own order.
- * A customer can NOT mark an order as paid: PAUSE → PROCESS only happens
+ * A customer can NOT mark an order as paid: PENDING_PAYMENT → PAID only happens
  * through a confirmed payment ("payment" actor) or the admin.
  */
 const MEMBER_TRANSITIONS: Record<string, OrderStatus[]> = {
-  [OrderStatus.PAUSE]: [OrderStatus.DELETE], // cancel before paying
-  [OrderStatus.PROCESS]: [OrderStatus.FINISH], // confirm receipt
+  [S.PENDING_PAYMENT]: [S.CANCELLED], // cancel before paying
+  [S.SHIPPED]: [S.DELIVERED], // confirm receipt
 };
 
-/** A confirmed payment moves an unpaid order into processing */
+/** A confirmed payment moves an unpaid order to PAID */
 const PAYMENT_TRANSITIONS: Record<string, OrderStatus[]> = {
-  [OrderStatus.PAUSE]: [OrderStatus.PROCESS],
+  [S.PENDING_PAYMENT]: [S.PAID],
 };
 
-/** Status changes the store admin may make (PAUSE → PROCESS records a manual payment) */
+/**
+ * Status changes the store admin may make. PENDING_PAYMENT → PAID records a manual payment;
+ * SHIPPED needs courier details; RETURNED is only possible after delivery.
+ */
 const ADMIN_TRANSITIONS: Record<string, OrderStatus[]> = {
-  [OrderStatus.PAUSE]: [OrderStatus.PROCESS, OrderStatus.DELETE],
-  [OrderStatus.PROCESS]: [OrderStatus.FINISH, OrderStatus.DELETE],
+  [S.PENDING_PAYMENT]: [S.PAID, S.CANCELLED],
+  [S.PAID]: [S.PROCESSING, S.CANCELLED],
+  [S.PROCESSING]: [S.SHIPPED, S.CANCELLED],
+  [S.SHIPPED]: [S.DELIVERED, S.CANCELLED],
+  [S.DELIVERED]: [S.RETURNED],
 };
 
 const TABLES: Record<OrderActor, Record<string, OrderStatus[]>> = {
@@ -36,6 +44,24 @@ const TABLES: Record<OrderActor, Record<string, OrderStatus[]>> = {
   admin: ADMIN_TRANSITIONS,
   payment: PAYMENT_TRANSITIONS,
 };
+
+/** Customer-facing groups (orders page tabs, AI assistant order lookups) */
+export const ORDER_STATUS_GROUPS = {
+  pending: [S.PENDING_PAYMENT],
+  active: [S.PAID, S.PROCESSING, S.SHIPPED],
+  history: [S.DELIVERED, S.CANCELLED, S.RETURNED],
+} as const;
+
+/** Orders whose payment counts as revenue (paid and not cancelled/returned) */
+export const REVENUE_STATUSES: OrderStatus[] = [S.PAID, S.PROCESSING, S.SHIPPED, S.DELIVERED];
+
+/** Moving to SHIPPED requires the courier and tracking number */
+export const requiresShipment = (to: OrderStatus) => to === S.SHIPPED;
+
+/** Statuses the admin can move an order to from its current status */
+export function nextAdminStatuses(from: OrderStatus): OrderStatus[] {
+  return ADMIN_TRANSITIONS[from] || [];
+}
 
 /** Returns the statuses an order may be moved FROM to reach `to` */
 export function allowedSourceStatuses(to: OrderStatus, actor: OrderActor): OrderStatus[] {
@@ -49,11 +75,19 @@ export function canTransition(from: OrderStatus, to: OrderStatus, actor: OrderAc
 
 const roundMoney = (n: number) => Math.round(n * 100) / 100;
 
-/** Computes order totals from SERVER-side product prices */
-export function calculateTotals(items: { price: number; quantity: number }[]) {
+/**
+ * Computes order totals from SERVER-side product prices. A promo discount is taken off the
+ * items first; free delivery is judged on what the customer pays for the items.
+ */
+export function calculateTotals(
+  items: { price: number; quantity: number }[],
+  promo: { discount?: number; freeDelivery?: boolean } = {}
+) {
   const subtotal = roundMoney(items.reduce((acc, i) => acc + i.price * i.quantity, 0));
-  const delivery = subtotal < FREE_DELIVERY_THRESHOLD ? DELIVERY_FEE : 0;
-  return { subtotal, delivery, total: roundMoney(subtotal + delivery) };
+  const discount = roundMoney(Math.min(Math.max(promo.discount || 0, 0), subtotal));
+  const itemsTotal = roundMoney(subtotal - discount);
+  const delivery = promo.freeDelivery || itemsTotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
+  return { subtotal, discount, delivery, total: roundMoney(itemsTotal + delivery) };
 }
 
 export function pointsForTotal(total: number): number {
@@ -67,15 +101,24 @@ export function mergeOrderLines<T extends { productId: string; itemQuantity: num
   return [...merged.entries()].map(([productId, itemQuantity]) => ({ productId, itemQuantity }));
 }
 
-/** Order lines merged per (product, size): two sizes of one model stay separate lines */
-export function mergeOrderLinesBySize<T extends { productId: string; itemQuantity: number; itemSize?: number }>(
-  lines: T[]
-) {
-  const merged = new Map<string, { productId: string; itemQuantity: number; itemSize?: number }>();
+/**
+ * Order lines merged per (product, size, color): two sizes or colors of one model stay
+ * separate lines. Colors are compared case-insensitively.
+ */
+export function mergeOrderLinesBySize<
+  T extends { productId: string; itemQuantity: number; itemSize?: number; itemColor?: string }
+>(lines: T[]) {
+  const merged = new Map<string, { productId: string; itemQuantity: number; itemSize?: number; itemColor?: string }>();
   for (const l of lines) {
-    const key = `${l.productId}:${l.itemSize ?? ""}`;
+    const key = `${l.productId}:${l.itemSize ?? ""}:${(l.itemColor ?? "").trim().toLowerCase()}`;
     const prev = merged.get(key);
-    merged.set(key, { productId: l.productId, itemSize: l.itemSize, itemQuantity: (prev?.itemQuantity || 0) + l.itemQuantity });
+    const itemColor = prev?.itemColor ?? l.itemColor;
+    merged.set(key, {
+      productId: l.productId,
+      itemSize: l.itemSize,
+      ...(itemColor !== undefined ? { itemColor } : {}),
+      itemQuantity: (prev?.itemQuantity || 0) + l.itemQuantity,
+    });
   }
   return [...merged.values()];
 }

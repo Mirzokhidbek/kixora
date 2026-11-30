@@ -15,6 +15,9 @@ const orderItemSchema = new Schema(
     itemSize: {
       type: Number,
     },
+    /** Color and SKU of the variant, for products sold in several colors */
+    itemColor: { type: String },
+    itemSku: { type: String },
 
     orderId: {
       type: Schema.Types.ObjectId,

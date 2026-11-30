@@ -2,44 +2,51 @@
  * ============================================================================
  * useBasket.ts - Shopping Basket & Footwear Variant State Hook
  * ============================================================================
- * Manages persistent localStorage shopping cart items including footwear
- * size (EU 38-45) and color variants, with automated SweetAlert2 notifications.
  */
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import type { CartItem } from "../../lib/types/cart";
 import type { Product } from "../../lib/types/product";
+import { readJsonStorage, writeJsonStorage } from "../../lib/storage";
 import { sweetErrorAlert, sweetTopSuccessAlert } from "../../lib/sweetAlert";
 import ProductService from "../services/ProductService";
-import { availableFor } from "../../lib/stock";
+import { availableFor, colorsOf, firstAvailableColor, firstAvailableSize, hasVariants } from "../../lib/stock";
 
 const productService = new ProductService();
+const FOCUS_SYNC_THROTTLE_MS = 15_000;
 
 /**
  * Re-checks bag items against the catalog: removes products that are no longer
  * sold or are out of stock, applies current prices and caps quantities.
- * Returns the updated items and human-readable notes about what changed.
  */
-export async function reconcileCart(items: CartItem[]): Promise<{ items: CartItem[]; notes: string[] }> {
+export async function reconcileCart(
+  items: CartItem[],
+  fetchBatch: (ids: string[]) => Promise<Product[]> = (ids) => productService.getProductsBatch(ids)
+): Promise<{ items: CartItem[]; notes: string[] }> {
   if (!items.length) return { items, notes: [] };
   const ids = [...new Set(items.map((i) => i._id))];
-  const products = await productService.getProductsBatch(ids);
+  const products = await fetchBatch(ids);
   const byId = new Map(products.map((p) => [p._id, p]));
   const notes: string[] = [];
   const next: CartItem[] = [];
 
   for (const item of items) {
     const product = byId.get(item._id);
-    if (!product) {
+    if (!product || (product.productStatus && product.productStatus !== "PROCESS")) {
       notes.push(`"${item.name}" is no longer available and was removed.`);
       continue;
     }
-    const available = availableFor(product, item.size);
+    const available = availableFor(product, item.size, hasVariants(product) ? item.color : undefined);
     if (available < 1) {
-      notes.push(`"${item.name}"${item.size ? ` (EU ${item.size})` : ""} is sold out and was removed.`);
+      notes.push(`"${item.name}"${item.size ? ` (EU ${item.size}${item.color ? `, ${item.color}` : ""})` : ""} is sold out and was removed.`);
       continue;
     }
-    const updated = { ...item, name: product.productName, image: product.productImages?.[0] || item.image };
+    const updated: CartItem = {
+      ...item,
+      name: product.productName,
+      image: product.productImages?.[0] || item.image,
+      maxQuantity: available,
+    };
     if (product.productPrice !== item.price) {
       notes.push(`"${item.name}" price changed from $${item.price.toFixed(2)} to $${product.productPrice.toFixed(2)}.`);
       updated.price = product.productPrice;
@@ -54,31 +61,56 @@ export async function reconcileCart(items: CartItem[]): Promise<{ items: CartIte
 }
 
 export function useBasket() {
-  const cartJson: string | null = localStorage.getItem("cart_items");
-  const currentCart: CartItem[] = cartJson ? JSON.parse(cartJson) : [];
-  const [cartItems, setCartItems] = useState<CartItem[]>(currentCart);
+  const [cartItems, setCartItems] = useState<CartItem[]>(() => readJsonStorage<CartItem[]>("cart_items", []));
+  const lastSyncRef = useRef<number>(0);
+  const itemsRef = useRef<CartItem[]>(cartItems);
+  itemsRef.current = cartItems;
 
   useEffect(() => {
-    localStorage.setItem("cart_items", JSON.stringify(cartItems));
+    writeJsonStorage("cart_items", cartItems);
   }, [cartItems]);
 
-  /** Brings the bag in line with the catalog; returns what changed (empty = nothing) */
-  const syncCart = useCallback(async (): Promise<string[]> => {
-    const current: CartItem[] = JSON.parse(localStorage.getItem("cart_items") || "[]");
+  /** Brings the bag in line with live catalog; returns updated items + notes cleanly */
+  const syncCart = useCallback(async (force = false): Promise<{ items: CartItem[]; notes: string[] }> => {
+    const now = Date.now();
+    const current = itemsRef.current;
+    if (!force && now - lastSyncRef.current < FOCUS_SYNC_THROTTLE_MS) {
+      return { items: current, notes: [] };
+    }
+    if (!current.length) {
+      lastSyncRef.current = now;
+      return { items: current, notes: [] };
+    }
+    lastSyncRef.current = now;
     try {
       const { items, notes } = await reconcileCart(current);
-      if (notes.length) setCartItems(items);
-      return notes;
+      if (notes.length || items.some((it, idx) => it.maxQuantity !== current[idx]?.maxQuantity)) {
+        setCartItems(items);
+      }
+      return { items, notes };
     } catch {
-      return []; // offline etc.: the server still validates price and stock at checkout
+      return { items: current, notes: [] };
     }
   }, []);
 
-  // A bag saved days ago may hold old prices: refresh it once when the app loads
   useEffect(() => {
-    syncCart().then((notes) => {
+    syncCart(true).then(({ notes }) => {
       if (notes.length) sweetErrorAlert(`Your bag was updated:\n${notes.join("\n")}`);
     });
+
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      syncCart(false).then(({ notes }) => {
+        if (notes.length) sweetErrorAlert(`Your bag was updated:\n${notes.join("\n")}`);
+      });
+    };
+
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    return () => {
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+    };
   }, [syncCart]);
 
   const onAdd = (
@@ -86,28 +118,32 @@ export function useBasket() {
     quantity: number = 1,
     size?: number,
     color?: string
-  ) => {
-    const chosenSize = size || product.productSizes?.[0] || 42;
-    const chosenColor = color || product.productColors?.[0] || "Standard";
+  ): boolean => {
+    const known = color && color !== "Standard" && (!hasVariants(product) || colorsOf(product).includes(color));
+    const chosenColor = (known ? color : undefined) || firstAvailableColor(product, size) || "Standard";
+    const chosenSize = size ?? firstAvailableSize(product, 42, hasVariants(product) ? chosenColor : undefined);
     const cartItemId = `${product._id}_${chosenSize}_${chosenColor}`;
 
-    const exist: CartItem | undefined = cartItems.find(
-      (item: CartItem) => (item.cartItemId || item._id) === cartItemId || (item._id === product._id && item.size === chosenSize)
+    const exist = cartItems.find(
+      (item: CartItem) =>
+        (item.cartItemId || item._id) === cartItemId ||
+        (!item.cartItemId && item._id === product._id && item.size === chosenSize)
     );
 
-    const available = availableFor(product, chosenSize);
+    const available = availableFor(product, chosenSize, hasVariants(product) ? chosenColor : undefined);
     if (available < 1 || (exist && exist.quantity >= available)) {
-      sweetErrorAlert(available < 1 ? "This size is sold out." : `Only ${available} left in this size.`);
-      return;
+      sweetErrorAlert(available < 1 ? "This size is sold out in this color." : `Only ${available} left in this size.`);
+      return false;
     }
 
     if (exist) {
-      const data: CartItem[] = cartItems.map((item: CartItem) =>
-        (item.cartItemId || item._id) === (exist.cartItemId || exist._id)
-          ? { ...exist, quantity: Math.min(available, exist.quantity + quantity) }
-          : item
+      setCartItems(
+        cartItems.map((item: CartItem) =>
+          (item.cartItemId || item._id) === (exist.cartItemId || exist._id)
+            ? { ...exist, quantity: Math.min(available, exist.quantity + quantity), maxQuantity: available }
+            : item
+        )
       );
-      setCartItems(data);
     } else {
       const newItem: CartItem = {
         _id: product._id,
@@ -118,40 +154,35 @@ export function useBasket() {
         image: product.productImages?.[0] || "",
         size: chosenSize,
         color: chosenColor,
+        maxQuantity: available,
       };
       setCartItems([...cartItems, newItem]);
     }
 
-    sweetTopSuccessAlert(`Added ${product.productName} (EU ${chosenSize}) to your bag!`);
+    sweetTopSuccessAlert(
+      `Added ${product.productName} (EU ${chosenSize}${hasVariants(product) ? `, ${chosenColor}` : ""}) to your bag!`
+    );
+    return true;
   };
 
   const onRemove = (input: CartItem) => {
     const targetKey = input.cartItemId || input._id;
-    const exist: CartItem | undefined = cartItems.find(
-      (item: CartItem) => (item.cartItemId || item._id) === targetKey
-    );
-
-    if (exist?.quantity === 1) {
-      const data: CartItem[] = cartItems.filter(
-        (item: CartItem) => (item.cartItemId || item._id) !== targetKey
+    const exist = cartItems.find((item) => (item.cartItemId || item._id) === targetKey);
+    if (!exist) return;
+    if (exist.quantity === 1) {
+      setCartItems(cartItems.filter((item) => (item.cartItemId || item._id) !== targetKey));
+    } else {
+      setCartItems(
+        cartItems.map((item) =>
+          (item.cartItemId || item._id) === targetKey ? { ...exist, quantity: exist.quantity - 1 } : item
+        )
       );
-      setCartItems(data);
-    } else if (exist) {
-      const data: CartItem[] = cartItems.map((item: CartItem) =>
-        (item.cartItemId || item._id) === targetKey
-          ? { ...exist, quantity: exist.quantity - 1 }
-          : item
-      );
-      setCartItems(data);
     }
   };
 
   const onDelete = (input: CartItem) => {
     const targetKey = input.cartItemId || input._id;
-    const data: CartItem[] = cartItems.filter(
-      (item: CartItem) => (item.cartItemId || item._id) !== targetKey
-    );
-    setCartItems(data);
+    setCartItems(cartItems.filter((item) => (item.cartItemId || item._id) !== targetKey));
   };
 
   const onDeleteAll = () => {

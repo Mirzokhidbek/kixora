@@ -1,6 +1,15 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+// Backend origin for the dev proxy (same variable the app uses for API calls)
+const apiOrigin = (process.env.VITE_API_URL || 'http://localhost:3001').replace(/\/+$/, '')
+
+// The EJS admin panel lives on the backend. Proxy it (and the static files it
+// loads) so http://localhost:8080/admin works from the storefront port.
+const adminProxy = Object.fromEntries(
+  ['/admin', '/css', '/js', '/uploads'].map((p) => [p, { target: apiOrigin }]),
+)
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
@@ -39,6 +48,7 @@ export default defineConfig({
     strictPort: true,
     host: true,
     allowedHosts: true,
+    proxy: adminProxy,
   },
 })
 

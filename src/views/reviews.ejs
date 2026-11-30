@@ -53,7 +53,9 @@
                 <td class="ps-4">
                   <div class="d-flex align-items-center gap-2">
                     <% if (review.productData && review.productData.productImages && review.productData.productImages.length) { %>
-                      <img src="/<%= review.productData.productImages[0].replace('public/', '') %>" alt="" class="rounded-2" style="width: 38px; height: 38px; object-fit: cover;">
+                      <% const revImgRaw = String(review.productData.productImages[0] || ''); %>
+                      <% const revImgSrc = /^https?:\/\//i.test(revImgRaw) ? revImgRaw : '/' + revImgRaw.replace(/\\/g, '/').replace(/^public\//, '').replace(/^\/+/, ''); %>
+                      <img src="<%= revImgSrc %>" alt="" class="rounded-2" style="width: 38px; height: 38px; object-fit: cover;">
                     <% } %>
                     <span class="fw-bold text-dark" style="font-size: 0.85rem;">
                       <%= review.productData ? review.productData.productName : 'Removed product' %>
