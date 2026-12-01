@@ -4,10 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch: # manual re-deploy of main from the Actions tab
 
+# PR runs replace each other; main runs queue so a deploy is never cut off halfway
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   backend:
@@ -44,3 +49,29 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  deploy:
+    name: Deploy to AWS (EC2 behind CloudFront)
+    needs: [backend, client]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC: short-lived AWS credentials, no stored keys
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::012088228637:role/kixora-github-deploy
+          aws-region: ap-southeast-2
+      - name: Upload release and deploy over SSM
+        run: bash deploy/aws/push.sh
+        env:
+          KIXORA_WAIT: "1"
+      - name: Smoke test
+        run: |
+          for path in / /api/ /admin/login; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "https://kixora.site$path")
+            echo "$path -> $code"
+            [ "$code" = "200" ] || exit 1
+          done
