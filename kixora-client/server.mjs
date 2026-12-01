@@ -57,6 +57,11 @@ async function proxy(req, res) {
   // signed with PROXY_SECRET (same value on both services); otherwise ignored.
   delete headers["x-client-ip"];
   delete headers["x-proxy-secret"];
+  // Behind CloudFront the original scheme arrives as CloudFront-Forwarded-Proto; Express
+  // (trust proxy = 1 hop: this server) reads X-Forwarded-Proto to mark the request secure,
+  // which the admin session's `secure` cookie needs.
+  const cfProto = req.headers["cloudfront-forwarded-proto"];
+  if (cfProto === "https" || cfProto === "http") headers["x-forwarded-proto"] = cfProto;
   if (PROXY_SECRET) {
     // X-Real-IP / the right-most X-Forwarded-For entry are added by Railway's edge;
     // left-most entries can be sent by the client and are not trusted

@@ -2,6 +2,9 @@ import { serverApi } from "./serverApi";
 
 export const PRODUCT_PLACEHOLDER_IMAGE = "/img/kixora/shoe-placeholder.svg";
 
+/** CDN that serves the S3 upload bucket (e.g. https://dxxxx.cloudfront.net); empty = use the backend */
+const mediaBase = ((import.meta.env.VITE_MEDIA_URL as string) || "").replace(/\/+$/, "");
+
 /**
  * Core URL normalizer shared across catalog, drawer, and AI assistant views.
  * - Returns full http://, https://, data:, and blob: URLs as-is.
@@ -42,7 +45,9 @@ function normalizeAssetUrl(img?: string | null): string {
     return `/${cleaned}`;
   }
 
-  // 2. Backend Uploaded Assets (e.g. uploads/products/...)
+  // 2. Uploaded Assets (e.g. uploads/products/...): straight from the CDN when uploads live in S3,
+  //    otherwise from the backend (which also redirects /uploads to the CDN when configured)
+  if (mediaBase && cleaned.startsWith("uploads/")) return `${mediaBase}/${cleaned}`;
   const base = serverApi.replace(/\/+$/, "");
   return `${base}/${cleaned}`;
 }

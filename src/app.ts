@@ -58,6 +58,14 @@ app.use(
 app.use(express.static(path.resolve("src/public")));
 // Upload file names are unique (timestamp + random) and never rewritten, so browsers/CDNs may cache them for a year
 const uploadCache = { maxAge: "365d", immutable: true };
+if (env.mediaBaseUrl) {
+  // Uploads live in S3 behind a CDN: send old-style /uploads links (admin pages, stored paths) there.
+  // 301 + long cache: the browser resolves each image URL once.
+  app.use("/uploads", (req, res) => {
+    res.set("Cache-Control", "public, max-age=31536000, immutable");
+    res.redirect(301, `${env.mediaBaseUrl}/uploads${req.path}`);
+  });
+}
 app.use("/uploads", express.static(env.uploadDir, uploadCache));
 app.use("/uploads", express.static(path.resolve("uploads"), uploadCache)); // legacy upload location
 app.use("/uploads", (_req, res) => {

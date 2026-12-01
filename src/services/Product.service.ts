@@ -1,6 +1,5 @@
-import fs from "fs/promises";
 import ProductModel from "../models/Product.model";
-import { normalizeProductImagePath, resolveStoredPath } from "../libs/uploader";
+import { deleteStoredFile, normalizeProductImagePath } from "../libs/uploader";
 import { AISearchResponse, Product, ProductDashboardMetrics } from "../libs/types/product";
 import Errors, { HTTPCode, Message } from "../libs/Errors";
 import { escapeRegex, shapeIntoMongooseObjectId } from "../libs/config";
@@ -58,18 +57,15 @@ function withStock<T extends { productVariants?: VariantInput[]; productSizeStoc
   return { ...input, productVariants: variants, ...deriveFromVariants(variants) };
 }
 
-/** Deletes product upload files by exact stored path; never touches anything else */
+/**
+ * Deletes product upload files by exact stored path (plus that image's own size variants),
+ * on local disk and in S3 when enabled; never touches anything else.
+ */
 async function removeUploads(images: string[]) {
   await Promise.all(
     images
       .filter((img) => /^\/?(?:public\/)?uploads\/products\//.test(img))
-      .map((img) => resolveStoredPath(img))
-      .filter((file): file is string => Boolean(file))
-      .map((file) =>
-        fs.unlink(file).catch((err) => {
-          if (err.code !== "ENOENT") logger.error("Failed to remove upload", { file, err });
-        })
-      )
+      .map((img) => deleteStoredFile(img))
   );
 }
 

@@ -22,3 +22,7 @@ ai-agent/data/
 # Playwright
 test-results/
 playwright-report/
+
+# Generated env files (deploy/aws/.env.backend etc.)
+.env.*
+!.env.example

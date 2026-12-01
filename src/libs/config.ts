@@ -53,6 +53,15 @@ export const env = {
    * (e.g. /data/uploads) so uploads survive redeploys. URLs stay /uploads/<folder>/<file>.
    */
   uploadDir: path.resolve(process.env.UPLOAD_DIR || "public/uploads"),
+  /**
+   * Optional S3 storage for uploads. When S3_BUCKET is set, optimized images are copied to
+   * s3://<bucket>/uploads/<folder>/<file> and removed from local disk. Credentials come from
+   * the standard AWS chain (EC2 instance role in production), never from this file.
+   */
+  s3Bucket: process.env.S3_BUCKET || "",
+  awsRegion: process.env.AWS_REGION || "ap-northeast-2",
+  /** Public base URL that serves the bucket (e.g. https://dxxxx.cloudfront.net); /uploads redirects there */
+  mediaBaseUrl: (process.env.MEDIA_BASE_URL || "").replace(/\/+$/, ""),
   redisUrl: process.env.REDIS_URL || "",
   /**
    * Shared secret with the web server's /api proxy (kixora-client/server.mjs).
